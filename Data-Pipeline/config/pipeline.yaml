@@ -195,9 +195,12 @@ drift_ingest:
   thresholds:                                  # check_thresholds (Deployment/monitoring/thresholds.md)
       psi_alert: 0.25                            # largest input-drift PSI of the batch
       delayed_auc_drop: 0.03                     # mean of the last two delayed-label mean AUCs below reference_auc
-      reference_auc: null                        # production's delayed-label mean AUC; null: this rule is off
+      reference_auc: null                        # production's delayed-label mean AUC; null: this rule is off.
+                                               # A fixed reference for now; thresholds.md's 7-day average is a follow-up
       min_next_batch: 3                          # no retrain until three batches are out (docs/retraining.md)
       cooldown_batches: 2                        # no second trigger within this many batches
+      cooldown_hours: 6                          # and no second trigger within this many hours (a retrain takes hours:
+                                               # submit_training waits up to about 5 h)
       retrain_dag_id: retrain_dag
   eval_labels: [toxicity, obscene, threat, insult, identity_attack]   # Civil: no severe_toxicity
   schedule: demo                               # demo or real

@@ -17,10 +17,12 @@ def no_slack(monkeypatch):
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
 
 
-def write_state(cfg, next_batch, records, last_trigger=None):
+def write_state(cfg, next_batch, records, last_trigger=None, last_trigger_at=None):
     state = {"next_batch": next_batch, "batches": {str(k): r for k, r in records.items()}}
     if last_trigger is not None:
         state["last_trigger_batch"] = last_trigger
+    if last_trigger_at is not None:
+        state["last_trigger_at"] = last_trigger_at
     path = Path(cfg["drift_ingest"]["state_file"])
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(state))
@@ -71,7 +73,7 @@ def setup(tmp_path, n_batches=2, n=4):
             "eval_labels": ["toxicity", "obscene", "threat", "insult", "identity_attack"],
             "reference_flag_rate": None, "build_baseline_if_missing": True,
             "thresholds": {"psi_alert": 0.25, "delayed_auc_drop": 0.03, "reference_auc": None,
-                           "min_next_batch": 3, "cooldown_batches": 2,
+                           "min_next_batch": 3, "cooldown_batches": 2,"cooldown_hours": 6,
                            "retrain_dag_id": "retrain_dag"},
         },
     }
@@ -229,4 +231,49 @@ def test_breach_posts_to_slack(tmp_path, monkeypatch):
     monkeypatch.setattr(di, "_post_slack", sent.append)
     write_state(cfg, 3, {2: drifted(0.40)})
     di.check_thresholds(cfg)
-    assert len(sent) == 1 and "starting retrain_dag" in sent[0]
+    assert len(sent) == 1 and "triggering retrain_dag" in sent[0]
+
+
+def test_time_cooldown_defers_then_allows(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    cfg = setup(tmp_path)
+    now = datetime(2026, 12, 2, 12, tzinfo=timezone.utc)
+    recent = (now - timedelta(hours=1)).isoformat()
+    write_state(cfg, 6, {5: drifted(0.40)}, last_trigger=1, last_trigger_at=recent)
+    decision = di.check_thresholds(cfg, now=now)
+    assert not decision["trigger"] and "h ago" in decision["deferred"]
+    old = (now - timedelta(hours=7)).isoformat()
+    write_state(cfg, 6, {5: drifted(0.40)}, last_trigger=1, last_trigger_at=old)
+    assert di.check_thresholds(cfg, now=now)["trigger"] is True
+
+
+def test_dry_run_records_no_trigger_and_posts_nothing(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    sent = []
+    monkeypatch.setattr(di, "_post_slack", sent.append)
+    write_state(cfg, 3, {2: drifted(0.40)})
+    assert di.check_thresholds(cfg, dry_run=True)["trigger"] is True  # it would trigger...
+    state = json.loads(Path(cfg["drift_ingest"]["state_file"]).read_text())
+    assert "last_trigger_batch" not in state and sent == []  # ...but nothing is recorded or sent
+
+
+def test_rechecking_a_batch_reuses_the_decision(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    sent = []
+    monkeypatch.setattr(di, "_post_slack", sent.append)
+    write_state(cfg, 3, {2: drifted(0.40)})
+    first = di.check_thresholds(cfg)
+    second = di.check_thresholds(cfg)
+    assert first == second and len(sent) == 1
+    state = json.loads(Path(cfg["drift_ingest"]["state_file"]).read_text())
+    assert len(state["threshold_checks"]) == 1
+
+
+def test_step_check_returns_the_decision_only_when_triggering(tmp_path):
+    cfg = setup(tmp_path)
+    write_state(cfg, 3, {2: drifted(0.40)})
+    decision = di.step_check(cfg)
+    assert decision["trigger"] is True and decision["reasons"]
+    write_state(cfg, 5, {4: drifted(0.10)})
+    assert di.step_check(cfg) is False

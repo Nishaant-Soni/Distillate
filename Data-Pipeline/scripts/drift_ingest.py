@@ -25,6 +25,7 @@ import hashlib
 import json
 import os
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -347,18 +348,29 @@ def _mean_auc(metrics: dict[str, Any] | None) -> float | None:
     return float(np.mean(aucs)) if aucs else None
 
 
-def check_thresholds(cfg: dict[str, Any]) -> dict[str, Any]:
+def check_thresholds(cfg: dict[str, Any], *, now: datetime | None = None,
+                     dry_run: bool = False) -> dict[str, Any]:
     """Compare the latest batch with the retraining thresholds; decide whether to retrain.
 
-    A breach is always reported (Slack, and the state file). A retrain is triggered only when
-    enough batches are out (next_batch >= min_next_batch, docs/retraining.md) and no retrain
-    was triggered within the last cooldown_batches batches.
+    A breach is reported (Slack, and the state file). A retrain is triggered only when enough
+    batches are out (next_batch >= min_next_batch, docs/retraining.md), no retrain was triggered
+    within the last cooldown_batches batches, and none within the last cooldown_hours hours.
+    A batch is decided once: re-running the check for it returns the same decision, with no
+    second Slack message. dry_run (the CLI run) reports the decision without recording a
+    trigger or posting to Slack.
     """
     dcfg = cfg["drift_ingest"]
     tcfg = dcfg["thresholds"]
     state = load_state(dcfg)
     n = state["next_batch"]
     last = n - 1
+    checks = state.setdefault("threshold_checks", [])
+    if not dry_run:
+        for earlier in checks:
+            if earlier["batch"] == last and not earlier.get("dry_run"):
+                logger.info("Thresholds for batch %d already checked; reusing that decision", last)
+                return earlier
+    now = now or datetime.now(timezone.utc)
     record = state["batches"].get(str(last), {})
     reasons = []
 
@@ -376,33 +388,52 @@ def check_thresholds(cfg: dict[str, Any]) -> dict[str, Any]:
                            f"{tcfg['delayed_auc_drop']} below the reference {reference}")
 
     decision: dict[str, Any] = {"batch": last, "next_batch": n, "breach": bool(reasons),
-                                "reasons": reasons, "trigger": False, "deferred": None}
+                                "reasons": reasons, "trigger": False, "deferred": None,
+                                "checked_at": now.isoformat(), "dry_run": dry_run}
     if reasons:
-        last_trigger = state.get("last_trigger_batch")
+        last_batch = state.get("last_trigger_batch")
+        last_at = state.get("last_trigger_at")
+        hours = ((now - datetime.fromisoformat(last_at)).total_seconds() / 3600
+                 if last_at else None)
         if n < tcfg["min_next_batch"]:
             decision["deferred"] = (
                 f"only {n} batches out (next_batch < {tcfg['min_next_batch']}): "
                 "too few labeled batches to retrain"
             )
-        elif last_trigger is not None and last - last_trigger <= tcfg["cooldown_batches"]:
-            decision["deferred"] = f"cooldown: a retrain was triggered at batch {last_trigger}"
+        elif last_batch is not None and last - last_batch <= tcfg["cooldown_batches"]:
+            decision["deferred"] = f"cooldown: a retrain was triggered at batch {last_batch}"
+        elif hours is not None and hours < tcfg["cooldown_hours"]:
+            decision["deferred"] = (
+                f"cooldown: a retrain was triggered {hours:.1f} h ago "
+                f"(less than {tcfg['cooldown_hours']} h)"
+            )
         else:
             decision["trigger"] = True
-            state["last_trigger_batch"] = last
-        action = ("starting retrain_dag" if decision["trigger"]
-                  else f"retrain deferred ({decision['deferred']})")
-        _post_slack(f"Drift batch {last}: threshold breach ({'; '.join(reasons)}); {action}.")
+            if not dry_run:
+                # Recorded here, just before the DAG's trigger_retrain task runs. If that task
+                # fails, retry it: a re-run of this check returns this same decision.
+                state["last_trigger_batch"] = last
+                state["last_trigger_at"] = now.isoformat()
+        if not dry_run:
+            action = ("triggering retrain_dag" if decision["trigger"]
+                      else f"retrain deferred ({decision['deferred']})")
+            _post_slack(f"Drift batch {last}: threshold breach ({'; '.join(reasons)}); {action}.")
 
-    state.setdefault("threshold_checks", []).append(decision)
+    checks.append(decision)
     save_state(dcfg, state)
     logger.info("Thresholds for batch %d: breach=%s trigger=%s", last, decision["breach"],
                 decision["trigger"])
     return decision
 
 
-def step_check(cfg: dict[str, Any]) -> bool:
-    """For the DAG's short-circuit task: True only when retrain_dag should start."""
-    return check_thresholds(cfg)["trigger"]
+def step_check(cfg: dict[str, Any]) -> dict[str, Any] | bool:
+    """For the DAG's short-circuit task: the decision when retrain_dag should start, else False.
+
+    ShortCircuitOperator only checks that the value is truthy, and pushes it to XCom, so
+    trigger_retrain can pass the reasons and the batch on to retrain_dag.
+    """
+    decision = check_thresholds(cfg)
+    return decision if decision["trigger"] else False
 
 def run(cfg: dict[str, Any]) -> dict[str, Any]:
     """Handle the next batch, all steps in order. Returns the run summary."""
@@ -416,7 +447,7 @@ def run(cfg: dict[str, Any]) -> dict[str, Any]:
         step_evaluate(cfg)
         step_overrides(cfg)
         summary.update({"skipped": False, **step_finish(cfg)})
-        summary["thresholds"] = check_thresholds(cfg)
+        summary["thresholds"] = check_thresholds(cfg, dry_run=True)
     return summary
 
 

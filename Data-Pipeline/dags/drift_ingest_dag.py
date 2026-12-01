@@ -91,6 +91,13 @@ with DAG(
         task_id="check_thresholds", python_callable=_step, op_kwargs={"name": "step_check"}
     )
     trigger = TriggerDagRunOperator(
-        task_id="trigger_retrain", trigger_dag_id=_retrain_dag_id(), wait_for_completion=False
+        task_id="trigger_retrain",
+        trigger_dag_id=_retrain_dag_id(),
+        wait_for_completion=False,
+        conf={
+            "reason": "{{ ti.xcom_pull(task_ids='check_thresholds')['reasons'] | join('; ') }}",
+            "source": "alert",
+            "batch": "{{ ti.xcom_pull(task_ids='check_thresholds')['batch'] }}",
+        },
     )
     previous >> check >> trigger
