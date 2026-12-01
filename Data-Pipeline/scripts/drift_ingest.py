@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -324,6 +325,84 @@ def step_finish(cfg: dict[str, Any]) -> dict[str, Any]:
     logger.info("Drift batch %d done: flag rate %.3f", k, work.get("flag_rate", float("nan")))
     return {"batch": k, "flag_rate": work.get("flag_rate")}
 
+# ---------------------------------------------------------------- retraining trigger
+
+
+def _post_slack(text: str) -> None:
+    """Post to Slack when SLACK_WEBHOOK_URL is set; otherwise only log (local runs, tests)."""
+    url = os.environ.get("SLACK_WEBHOOK_URL")
+    if not url:
+        logger.warning("SLACK_WEBHOOK_URL not set; not sent to Slack: %s", text)
+        return
+    try:
+        requests.post(url, json={"text": text}, timeout=10)
+    except requests.RequestException as exc:
+        logger.warning("Slack post failed: %s", exc)
+
+
+def _mean_auc(metrics: dict[str, Any] | None) -> float | None:
+    if not metrics:
+        return None
+    aucs = [v["auc"] for v in metrics.values() if isinstance(v, dict) and v.get("auc") is not None]
+    return float(np.mean(aucs)) if aucs else None
+
+
+def check_thresholds(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Compare the latest batch with the retraining thresholds; decide whether to retrain.
+
+    A breach is always reported (Slack, and the state file). A retrain is triggered only when
+    enough batches are out (next_batch >= min_next_batch, docs/retraining.md) and no retrain
+    was triggered within the last cooldown_batches batches.
+    """
+    dcfg = cfg["drift_ingest"]
+    tcfg = dcfg["thresholds"]
+    state = load_state(dcfg)
+    n = state["next_batch"]
+    last = n - 1
+    record = state["batches"].get(str(last), {})
+    reasons = []
+
+    psi = (record.get("drift") or {}).get("max_psi")
+    if psi is not None and psi >= tcfg["psi_alert"]:
+        reasons.append(f"input drift: PSI {psi:.3f} >= {tcfg['psi_alert']}")
+
+    reference = tcfg.get("reference_auc")
+    if reference is not None:
+        recent = [_mean_auc(state["batches"].get(str(k), {}).get("previous_batch_metrics"))
+                  for k in (last - 1, last)]
+        recent = [a for a in recent if a is not None]
+        if len(recent) == 2 and reference - float(np.mean(recent)) > tcfg["delayed_auc_drop"]:
+            reasons.append(f"delayed-label mean AUC {np.mean(recent):.4f} is more than "
+                           f"{tcfg['delayed_auc_drop']} below the reference {reference}")
+
+    decision: dict[str, Any] = {"batch": last, "next_batch": n, "breach": bool(reasons),
+                                "reasons": reasons, "trigger": False, "deferred": None}
+    if reasons:
+        last_trigger = state.get("last_trigger_batch")
+        if n < tcfg["min_next_batch"]:
+            decision["deferred"] = (
+                f"only {n} batches out (next_batch < {tcfg['min_next_batch']}): "
+                "too few labeled batches to retrain"
+            )
+        elif last_trigger is not None and last - last_trigger <= tcfg["cooldown_batches"]:
+            decision["deferred"] = f"cooldown: a retrain was triggered at batch {last_trigger}"
+        else:
+            decision["trigger"] = True
+            state["last_trigger_batch"] = last
+        action = ("starting retrain_dag" if decision["trigger"]
+                  else f"retrain deferred ({decision['deferred']})")
+        _post_slack(f"Drift batch {last}: threshold breach ({'; '.join(reasons)}); {action}.")
+
+    state.setdefault("threshold_checks", []).append(decision)
+    save_state(dcfg, state)
+    logger.info("Thresholds for batch %d: breach=%s trigger=%s", last, decision["breach"],
+                decision["trigger"])
+    return decision
+
+
+def step_check(cfg: dict[str, Any]) -> bool:
+    """For the DAG's short-circuit task: True only when retrain_dag should start."""
+    return check_thresholds(cfg)["trigger"]
 
 def run(cfg: dict[str, Any]) -> dict[str, Any]:
     """Handle the next batch, all steps in order. Returns the run summary."""
@@ -337,6 +416,7 @@ def run(cfg: dict[str, Any]) -> dict[str, Any]:
         step_evaluate(cfg)
         step_overrides(cfg)
         summary.update({"skipped": False, **step_finish(cfg)})
+        summary["thresholds"] = check_thresholds(cfg)
     return summary
 
 

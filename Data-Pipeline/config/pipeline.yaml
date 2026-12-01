@@ -192,6 +192,13 @@ drift_ingest:
   low_confidence_margin: 0.1                   # v4 section 2.4
   reference_flag_rate: null                    # Civil reference flag rate for flag_rate_drift; null: status unknown
   build_baseline_if_missing: false             # tests only: data_prep_dag (drift_baseline) builds the baseline
+  thresholds:                                  # check_thresholds (Deployment/monitoring/thresholds.md)
+      psi_alert: 0.25                            # largest input-drift PSI of the batch
+      delayed_auc_drop: 0.03                     # mean of the last two delayed-label mean AUCs below reference_auc
+      reference_auc: null                        # production's delayed-label mean AUC; null: this rule is off
+      min_next_batch: 3                          # no retrain until three batches are out (docs/retraining.md)
+      cooldown_batches: 2                        # no second trigger within this many batches
+      retrain_dag_id: retrain_dag
   eval_labels: [toxicity, obscene, threat, insult, identity_attack]   # Civil: no severe_toxicity
   schedule: demo                               # demo or real
   enabled: false                               # true: run on drift_ingest.schedule; false: manual only
