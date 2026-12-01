@@ -87,13 +87,15 @@ with DAG(
         task = PythonOperator(task_id=task_id, python_callable=_step, op_kwargs={"name": func})
         previous >> task
         previous = task
-    check = ShortCircuitOperator(
+        check = ShortCircuitOperator(
         task_id="check_thresholds", python_callable=_step, op_kwargs={"name": "step_check"}
     )
     trigger = TriggerDagRunOperator(
         task_id="trigger_retrain",
         trigger_dag_id=_retrain_dag_id(),
         wait_for_completion=False,
+        trigger_run_id="drift-batch-{{ ti.xcom_pull(task_ids='check_thresholds')['batch'] }}",
+        skip_when_already_exists=True,
         conf={
             "reason": "{{ ti.xcom_pull(task_ids='check_thresholds')['reasons'] | join('; ') }}",
             "source": "alert",
