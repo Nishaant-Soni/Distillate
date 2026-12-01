@@ -354,3 +354,24 @@ def test_health_check_fails_clearly(monkeypatch):
     service = di.HttpService("http://example.invalid", timeout_s=1)
     with pytest.raises(DriftBatchError, match="health check failed"):
         service.health()
+
+
+def test_a_failure_stops_the_batch_without_waiting_for_the_rest():
+    import threading
+    import time as clock
+
+    calls = []
+    lock = threading.Lock()
+
+    class FailsFirst:
+        def predict(self, text):
+            with lock:
+                calls.append(text)
+            if text.endswith("0-0"):  # the batch's first comment
+                raise requests.ConnectionError("down")
+            clock.sleep(0.05)  # the others are slow, so most are still queued at the failure
+            return a_response()
+
+    with pytest.raises(DriftBatchError, match="after retries"):
+        di.score_batch(make_batch(0, n=40), FailsFirst(), workers=2)
+    assert len(calls) < 40  # queued requests were cancelled, not all sent

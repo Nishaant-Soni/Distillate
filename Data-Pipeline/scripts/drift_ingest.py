@@ -28,7 +28,7 @@ import hashlib
 import json
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -212,15 +212,21 @@ def score_batch(batch: pd.DataFrame, service, workers: int = 1) -> pd.DataFrame:
 
     With workers > 1, requests run in parallel; the rows keep the batch's order. A comment that
     still fails after its retries fails the whole batch, so a broken service never yields a
-    partial batch.
+    partial batch. The first failure stops the batch at once: requests still queued are
+    cancelled, so only the few already in flight finish before the error is raised.
     """
     records = list(batch[["id", "text"]].itertuples(index=False))
     if workers <= 1:
-        rows = [_score_one(r.id, r.text, service) for r in records]
-    else:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            rows = list(pool.map(lambda r: _score_one(r.id, r.text, service), records))
-    return pd.DataFrame(rows)
+        return pd.DataFrame([_score_one(r.id, r.text, service) for r in records])
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_score_one, r.id, r.text, service) for r in records]
+        try:
+            for future in as_completed(futures):
+                future.result()  # raises the first failure as soon as it happens
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        return pd.DataFrame([future.result() for future in futures])
 
 
 def evaluate(predictions: pd.DataFrame, gold: pd.DataFrame, labels: list[str]) -> dict[str, Any]:
