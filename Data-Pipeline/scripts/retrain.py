@@ -228,6 +228,9 @@ def job_spec(cfg: dict[str, Any], run: dict[str, Any], image: str | None = None)
         "project": rcfg["project"], "region": rcfg["region"],
         "display_name": run["run_id"], "service_account": rcfg["service_account"],
         "machine_type": rcfg["machine_type"], "image": image,
+        "accelerator_type": rcfg.get("accelerator_type"),
+        "accelerator_count": int(rcfg.get("accelerator_count") or 0),
+        "scheduling_strategy": rcfg.get("scheduling_strategy"),
         "command": ["bash", "-c", script], "out_dir": out_dir,
     }
 
@@ -242,9 +245,17 @@ def _job_config(spec: dict[str, Any], data_rev: str | None) -> dict[str, Any]:
             "value": os.environ.get("MLFLOW_TRACKING_USERNAME", "team")},
            {"name": "MLFLOW_TRACKING_PASSWORD", "value": os.environ["MLFLOW_TRACKING_PASSWORD"]},
            {"name": "CODE_COMMIT", "value": data_rev or "unknown"}]
-    return {"workerPoolSpecs": [{
-        "machineSpec": {"machineType": spec["machine_type"]}, "replicaCount": 1,
+    machine = {"machineType": spec["machine_type"]}
+    if spec.get("accelerator_type") and spec.get("accelerator_count"):
+        machine |= {"acceleratorType": spec["accelerator_type"],
+                    "acceleratorCount": spec["accelerator_count"]}
+    config = {"workerPoolSpecs": [{
+        "machineSpec": machine, "replicaCount": 1,
         "containerSpec": {"imageUri": spec["image"], "command": spec["command"], "env": env}}]}
+    if spec.get("scheduling_strategy"):
+        # SPOT: the job can be preempted, and then ends JOB_STATE_FAILED like any failed job
+        config["scheduling"] = {"strategy": spec["scheduling_strategy"]}
+    return config
 
 
 def submit_job(spec: dict[str, Any], data_rev: str | None) -> str:

@@ -311,6 +311,23 @@ def test_a_package_holding_out_another_batch_is_refused(cfg, live):
         retrain.run_all(cfg)
 
 
+def test_the_job_asks_for_a_spot_t4(cfg, live):
+    fake, _ = live
+    retrain.run_all(cfg)
+    machine = fake.job_config["workerPoolSpecs"][0]["machineSpec"]
+    assert machine == {"machineType": "n1-standard-4", "acceleratorType": "NVIDIA_TESLA_T4",
+                       "acceleratorCount": 1}
+    assert fake.job_config["scheduling"] == {"strategy": "SPOT"}
+
+
+def test_without_an_accelerator_the_job_is_cpu_only_and_on_demand(cfg, live):
+    fake, _ = live
+    cfg["retrain"].update(accelerator_type=None, accelerator_count=0, scheduling_strategy=None)
+    retrain.run_all(cfg)
+    assert fake.job_config["workerPoolSpecs"][0]["machineSpec"] == {"machineType": "n1-standard-4"}
+    assert "scheduling" not in fake.job_config
+
+
 def test_promote_check_stopping_on_an_error_is_not_read_as_a_verdict(cfg, live):
     fake, _ = live
     fake.promote_crashes = True

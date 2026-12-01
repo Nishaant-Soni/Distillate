@@ -178,6 +178,9 @@ retrain:
   image_tag: null                              # null: the newest image in Artifact Registry, pinned by digest
   service_account: vertex-trainer@distillate-mlops.iam.gserviceaccount.com
   machine_type: n1-standard-4
+  accelerator_type: NVIDIA_TESLA_T4            # null: CPU only (the retrain recipe won't finish in job_timeout_h)
+  accelerator_count: 1
+  scheduling_strategy: SPOT                    # the project's T4 quota is spot only; ON_DEMAND once that quota exists
   poll_s: 60                                   # how often to check the Vertex AI job
   job_timeout_h: 5
   config: configs/student.yaml
