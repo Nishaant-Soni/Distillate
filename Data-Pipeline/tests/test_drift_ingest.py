@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
+import requests
 
 from scripts import drift
 from scripts import drift_ingest as di
@@ -73,7 +74,7 @@ def setup(tmp_path, n_batches=2, n=4):
             "eval_labels": ["toxicity", "obscene", "threat", "insult", "identity_attack"],
             "reference_flag_rate": None, "build_baseline_if_missing": True,
             "thresholds": {"psi_alert": 0.25, "delayed_auc_drop": 0.03, "reference_auc": None,
-                           "min_next_batch": 3, "cooldown_batches": 2,"cooldown_hours": 6,
+                           "min_next_batch": 3, "cooldown_batches": 2, "cooldown_hours": 6,
                            "retrain_dag_id": "retrain_dag"},
         },
     }
@@ -145,7 +146,6 @@ def test_missing_batch_file_names_it(tmp_path):
         di.run(cfg)
 
 
-
 def test_finished_stream_evaluates_the_last_batch_once(tmp_path):
     cfg = setup(tmp_path)
     di.run(cfg)
@@ -183,6 +183,7 @@ def test_missing_baseline_fails_clearly(tmp_path):
 def test_zero_latency_is_kept():
     predictions = di.score_batch(make_batch(0), di.MockService(threshold=0.5, margin=0.1))
     assert (predictions["latency_ms"] == 0.0).all()  # the mock reports 0.0
+
 
 def test_no_breach_no_trigger(tmp_path):
     cfg = setup(tmp_path)
@@ -277,3 +278,79 @@ def test_step_check_returns_the_decision_only_when_triggering(tmp_path):
     assert decision["trigger"] is True and decision["reasons"]
     write_state(cfg, 5, {4: drifted(0.10)})
     assert di.step_check(cfg) is False
+
+
+# ---------------------------------------------------------------- the live service (no network)
+
+
+class FakeResponse:
+    def __init__(self, payload, status=200):
+        self.payload, self.status_code = payload, status
+
+    def json(self):
+        return self.payload
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise requests.HTTPError(str(self.status_code), response=self)
+
+
+def a_response():
+    return di.MockService(threshold=0.5, margin=0.1).predict("a comment")
+
+
+def test_parallel_scoring_keeps_the_order():
+    batch = make_batch(0, n=20)
+    service = di.MockService(threshold=0.5, margin=0.1)
+    one = di.score_batch(batch, service, workers=1).drop(columns="latency_ms")
+    many = di.score_batch(batch, service, workers=4).drop(columns="latency_ms")
+    pd.testing.assert_frame_equal(one, many)
+
+
+def test_a_failed_request_is_retried(monkeypatch):
+    calls = []
+
+    def flaky_post(url, json, timeout):
+        calls.append(url)
+        if len(calls) == 1:
+            raise requests.ConnectionError("dropped")
+        return FakeResponse(a_response())
+
+    monkeypatch.setattr(di.requests, "post", flaky_post)
+    monkeypatch.setattr(di.time, "sleep", lambda s: None)
+    service = di.HttpService("http://example.invalid", timeout_s=1, max_retries=2)
+    assert service.predict("a comment")["model_version"] == "mock-0"
+    assert len(calls) == 2
+
+
+def test_a_request_that_keeps_failing_fails_the_batch(monkeypatch):
+    def down(url, json, timeout):
+        raise requests.ConnectionError("down")
+
+    monkeypatch.setattr(di.requests, "post", down)
+    monkeypatch.setattr(di.time, "sleep", lambda s: None)
+    service = di.HttpService("http://example.invalid", timeout_s=1, max_retries=2)
+    with pytest.raises(DriftBatchError, match="after retries"):
+        di.score_batch(make_batch(0), service, workers=2)
+
+
+def test_a_bad_request_is_not_retried(monkeypatch):
+    calls = []
+
+    def unprocessable(url, json, timeout):
+        calls.append(url)
+        return FakeResponse({"detail": "bad input"}, status=422)
+
+    monkeypatch.setattr(di.requests, "post", unprocessable)
+    service = di.HttpService("http://example.invalid", timeout_s=1, max_retries=2)
+    with pytest.raises(requests.HTTPError):
+        service.predict("a comment")
+    assert len(calls) == 1
+
+
+def test_health_check_fails_clearly(monkeypatch):
+    monkeypatch.setattr(di.requests, "get",
+                        lambda url, timeout: FakeResponse({"status": "starting"}))
+    service = di.HttpService("http://example.invalid", timeout_s=1)
+    with pytest.raises(DriftBatchError, match="health check failed"):
+        service.health()

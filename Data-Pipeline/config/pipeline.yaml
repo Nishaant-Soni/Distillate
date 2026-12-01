@@ -101,7 +101,7 @@ drift:
 
 canary:
   # scripts/canary.py: replay the labeled canary sets against a serving-API URL (v4 2.4).
-  service_url: null                 # or --url, or the CANARY_URL env var
+  service_url: https://distillate-api-x26zqukapq-ue.a.run.app   # or --url, or the CANARY_URL env var
   timeout_s: 10                     # per request
   workers: 8                        # requests in flight at once
   max_rows: null                    # per set; null replays all of it (for quick checks only)
@@ -186,8 +186,11 @@ drift_ingest:
   batch_size: 2000
   state_file: reports/drift/state.json         # which batch is next, and what each run did
   reports_dir: reports/drift
-  service_url: null                            # null: the mock service (v4 section 2.4 format)
-  request_timeout_s: 10
+  service_url: https://distillate-api-x26zqukapq-ue.a.run.app   # the live service; null: the mock (v4 section 2.4)
+  request_timeout_s: 10                        # per request
+  workers: 8                                   # requests in flight at once
+  max_retries: 2                               # per request, after a dropped connection, timeout, 5xx or 429
+  health_timeout_s: 60                         # GET /health before scoring; long enough for a cold start
   mock_threshold: 0.5                          # the live service reads thresholds.json instead
   low_confidence_margin: 0.1                   # v4 section 2.4
   reference_flag_rate: null                    # Civil reference flag rate for flag_rate_drift; null: status unknown
