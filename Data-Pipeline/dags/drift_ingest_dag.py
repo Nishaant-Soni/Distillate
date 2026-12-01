@@ -87,7 +87,7 @@ with DAG(
         task = PythonOperator(task_id=task_id, python_callable=_step, op_kwargs={"name": func})
         previous >> task
         previous = task
-        check = ShortCircuitOperator(
+    check = ShortCircuitOperator(
         task_id="check_thresholds", python_callable=_step, op_kwargs={"name": "step_check"}
     )
     trigger = TriggerDagRunOperator(
