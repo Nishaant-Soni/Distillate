@@ -320,6 +320,20 @@ def test_the_job_asks_for_a_spot_t4(cfg, live):
     assert fake.job_config["scheduling"] == {"strategy": "SPOT"}
 
 
+def test_region_machine_and_gpu_come_from_the_config(cfg, live):
+    fake, _ = live
+    cfg["retrain"].update(region="us-west1", machine_type="a2-highgpu-1g",
+                          accelerator_type="NVIDIA_TESLA_A100", accelerator_count=1,
+                          scheduling_strategy="ON_DEMAND")
+    retrain.run_all(cfg)
+    assert "--region=us-west1" in fake.ran("custom-jobs create")[0]
+    assert "--region=us-west1" in fake.ran("custom-jobs describe")[0]
+    assert fake.job_config["workerPoolSpecs"][0]["machineSpec"] == {
+        "machineType": "a2-highgpu-1g", "acceleratorType": "NVIDIA_TESLA_A100",
+        "acceleratorCount": 1}
+    assert fake.job_config["scheduling"] == {"strategy": "ON_DEMAND"}
+
+
 def test_without_an_accelerator_the_job_is_cpu_only_and_on_demand(cfg, live):
     fake, _ = live
     cfg["retrain"].update(accelerator_type=None, accelerator_count=0, scheduling_strategy=None)
