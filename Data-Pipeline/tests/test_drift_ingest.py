@@ -1,6 +1,7 @@
-"""Tests for scripts/drift_ingest.py: tiny made-up batches, the mock service, no network."""
+"""Tests for scripts/drift_ingest.py, on tiny made-up batches with the mock service."""
 
 import json
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -9,6 +10,26 @@ from scripts import drift
 from scripts import drift_ingest as di
 from scripts.columns import LABELS
 from scripts.errors import DriftBatchError
+
+
+@pytest.fixture(autouse=True)
+def no_slack(monkeypatch):
+    monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
+
+
+def write_state(cfg, next_batch, records, last_trigger=None, last_trigger_at=None):
+    state = {"next_batch": next_batch, "batches": {str(k): r for k, r in records.items()}}
+    if last_trigger is not None:
+        state["last_trigger_batch"] = last_trigger
+    if last_trigger_at is not None:
+        state["last_trigger_at"] = last_trigger_at
+    path = Path(cfg["drift_ingest"]["state_file"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state))
+
+
+def drifted(psi):
+    return {"drift": {"max_psi": psi}}
 
 
 def make_batch(k, n=4):
@@ -51,6 +72,9 @@ def setup(tmp_path, n_batches=2, n=4):
             "mock_threshold": 0.5, "low_confidence_margin": 0.1,
             "eval_labels": ["toxicity", "obscene", "threat", "insult", "identity_attack"],
             "reference_flag_rate": None, "build_baseline_if_missing": True,
+            "thresholds": {"psi_alert": 0.25, "delayed_auc_drop": 0.03, "reference_auc": None,
+                           "min_next_batch": 3, "cooldown_batches": 2,"cooldown_hours": 6,
+                           "retrain_dag_id": "retrain_dag"},
         },
     }
 
@@ -159,3 +183,97 @@ def test_missing_baseline_fails_clearly(tmp_path):
 def test_zero_latency_is_kept():
     predictions = di.score_batch(make_batch(0), di.MockService(threshold=0.5, margin=0.1))
     assert (predictions["latency_ms"] == 0.0).all()  # the mock reports 0.0
+
+def test_no_breach_no_trigger(tmp_path):
+    cfg = setup(tmp_path)
+    write_state(cfg, 5, {4: drifted(0.18)})
+    decision = di.check_thresholds(cfg)
+    assert decision["breach"] is False and decision["trigger"] is False
+
+
+def test_breach_triggers_once_three_batches_are_out(tmp_path):
+    cfg = setup(tmp_path)
+    write_state(cfg, 3, {2: drifted(0.40)})
+    decision = di.check_thresholds(cfg)
+    assert decision["breach"] and decision["trigger"]
+    state = json.loads(Path(cfg["drift_ingest"]["state_file"]).read_text())
+    assert state["last_trigger_batch"] == 2
+
+
+def test_breach_before_three_batches_is_deferred(tmp_path):
+    cfg = setup(tmp_path)
+    write_state(cfg, 2, {1: drifted(0.40)})
+    decision = di.check_thresholds(cfg)
+    assert decision["breach"] and not decision["trigger"]
+    assert "next_batch" in decision["deferred"]
+
+
+def test_cooldown_blocks_the_next_two_batches(tmp_path):
+    cfg = setup(tmp_path)
+    write_state(cfg, 5, {4: drifted(0.40)}, last_trigger=2)
+    assert di.check_thresholds(cfg)["trigger"] is False  # batch 4: within 2 of batch 2
+    write_state(cfg, 6, {5: drifted(0.40)}, last_trigger=2)
+    assert di.check_thresholds(cfg)["trigger"] is True  # batch 5: cooldown over
+
+
+def test_delayed_auc_drop_is_a_breach(tmp_path):
+    cfg = setup(tmp_path)
+    cfg["drift_ingest"]["thresholds"]["reference_auc"] = 0.95
+    low = {"previous_batch_metrics": {"n": 2000, "toxicity": {"auc": 0.90}}}
+    write_state(cfg, 5, {3: low, 4: low})
+    decision = di.check_thresholds(cfg)
+    assert decision["breach"] and "delayed-label" in decision["reasons"][0]
+
+
+def test_breach_posts_to_slack(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    sent = []
+    monkeypatch.setattr(di, "_post_slack", sent.append)
+    write_state(cfg, 3, {2: drifted(0.40)})
+    di.check_thresholds(cfg)
+    assert len(sent) == 1 and "triggering retrain_dag" in sent[0]
+
+
+def test_time_cooldown_defers_then_allows(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    cfg = setup(tmp_path)
+    now = datetime(2026, 12, 2, 12, tzinfo=timezone.utc)
+    recent = (now - timedelta(hours=1)).isoformat()
+    write_state(cfg, 6, {5: drifted(0.40)}, last_trigger=1, last_trigger_at=recent)
+    decision = di.check_thresholds(cfg, now=now)
+    assert not decision["trigger"] and "h ago" in decision["deferred"]
+    old = (now - timedelta(hours=7)).isoformat()
+    write_state(cfg, 6, {5: drifted(0.40)}, last_trigger=1, last_trigger_at=old)
+    assert di.check_thresholds(cfg, now=now)["trigger"] is True
+
+
+def test_dry_run_records_no_trigger_and_posts_nothing(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    sent = []
+    monkeypatch.setattr(di, "_post_slack", sent.append)
+    write_state(cfg, 3, {2: drifted(0.40)})
+    assert di.check_thresholds(cfg, dry_run=True)["trigger"] is True  # it would trigger...
+    state = json.loads(Path(cfg["drift_ingest"]["state_file"]).read_text())
+    assert "last_trigger_batch" not in state and sent == []  # ...but nothing is recorded or sent
+
+
+def test_rechecking_a_batch_reuses_the_decision(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    sent = []
+    monkeypatch.setattr(di, "_post_slack", sent.append)
+    write_state(cfg, 3, {2: drifted(0.40)})
+    first = di.check_thresholds(cfg)
+    second = di.check_thresholds(cfg)
+    assert first == second and len(sent) == 1
+    state = json.loads(Path(cfg["drift_ingest"]["state_file"]).read_text())
+    assert len(state["threshold_checks"]) == 1
+
+
+def test_step_check_returns_the_decision_only_when_triggering(tmp_path):
+    cfg = setup(tmp_path)
+    write_state(cfg, 3, {2: drifted(0.40)})
+    decision = di.step_check(cfg)
+    assert decision["trigger"] is True and decision["reasons"]
+    write_state(cfg, 5, {4: drifted(0.10)})
+    assert di.step_check(cfg) is False
