@@ -1,4 +1,4 @@
-"""Drift ingestion: release the Civil drift stream one batch per run (Phase 2 skeleton).
+"""Drift ingestion: release the Civil drift stream one batch per run.
 
 Each run of drift_ingest_dag handles the next batch of data/processed/civil/drift/:
 
@@ -8,13 +8,16 @@ Each run of drift_ingest_dag handles the next batch of data/processed/civil/drif
    baseline (scripts/drift.py);
 3. score: send every comment through the serving API (v4 section 2.4), store the responses
    without the text (id, text_sha256, char_len and scores only), and compute flag-rate drift
-   (status unknown until a Civil reference rate is configured)
+   (status unknown until a Civil reference rate is configured);
 4. evaluate: attach the gold labels to the previous batch's predictions (the "delayed" labels)
    and export its AUC and F1 per label;
-5. overrides: merge the moderation queue's overrides (a stub until the GCS feedback log exists).
+5. overrides: merge the moderation queue's overrides (a stub until the GCS feedback log exists);
+6. finish: write the batch record and move the stream on; then check_thresholds decides
+   whether to start retrain_dag.
 
-Phase 2 runs against MockService (deterministic scores in the section 2.4 format). Phase 3 sets
-drift_ingest.service_url to the live endpoint, which HttpService calls.
+Scoring goes to drift_ingest.service_url (the live endpoint, through HttpService: requests in
+parallel, with retries and a /health check first), or to MockService (deterministic scores in
+the section 2.4 format) when it is unset, as in the tests.
 
 Run one batch on its own: python -m scripts.drift_ingest
 """
@@ -25,6 +28,7 @@ import hashlib
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -83,7 +87,7 @@ def build_response(
 
 
 class MockService:
-    """Stands in for the live service until Nov 22: same response format, deterministic scores.
+    """Stands in for the live service: same response format, deterministic scores.
 
     Scores come from the text's SHA-256, so they carry no signal (AUC near 0.5): the mock
     exercises the plumbing, not the model.
@@ -97,22 +101,60 @@ class MockService:
         scores = {label: round(digest[i] / 255, 4) for i, label in enumerate(LABELS)}
         return build_response(scores, self.threshold, self.margin, "mock-0", 0.0)
 
+    def health(self) -> dict[str, Any]:
+        return {"status": "ok", "model_version": "mock-0"}
+
 
 class HttpService:
-    """The live endpoint (Phase 3): POST {url}/predict with {"text": ...}."""
+    """The live endpoint: POST {url}/predict with {"text": ...} (CONTRACTS.md section 4).
 
-    def __init__(self, url: str, timeout_s: float):
+    A request is retried up to max_retries times (after 1 s, then 2 s) when the connection
+    drops, times out, or the service answers 5xx or 429; other errors (such as a 422) are not.
+    """
+
+    def __init__(self, url: str, timeout_s: float, max_retries: int = 2,
+                 health_timeout_s: float = 60):
         self.url, self.timeout_s = url.rstrip("/"), timeout_s
+        self.max_retries, self.health_timeout_s = max_retries, health_timeout_s
+
+    @staticmethod
+    def _retryable(exc: requests.RequestException) -> bool:
+        if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+            return True
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        return status is not None and (status >= 500 or status == 429)
 
     def predict(self, text: str) -> dict[str, Any]:
-        response = requests.post(f"{self.url}/predict", json={"text": text}, timeout=self.timeout_s)
-        response.raise_for_status()
-        return response.json()
+        for attempt in range(self.max_retries + 1):
+            try:
+                response = requests.post(f"{self.url}/predict", json={"text": text},
+                                         timeout=self.timeout_s)
+                response.raise_for_status()
+                return response.json()
+            except requests.RequestException as exc:
+                if attempt == self.max_retries or not self._retryable(exc):
+                    raise
+                time.sleep(2 ** attempt)
+        raise AssertionError("unreachable")
+
+    def health(self) -> dict[str, Any]:
+        """GET /health; a clear error when the service is down, before any comment is sent."""
+        try:
+            response = requests.get(f"{self.url}/health", timeout=self.health_timeout_s)
+            response.raise_for_status()
+            body = response.json()
+        except requests.RequestException as exc:
+            raise DriftBatchError(f"Serving API at {self.url} is not reachable: {exc}") from exc
+        if body.get("status") != "ok":
+            raise DriftBatchError(f"Serving API health check failed at {self.url}: {body}")
+        return body
 
 
 def get_service(dcfg: dict[str, Any]):
     if dcfg.get("service_url"):
-        return HttpService(dcfg["service_url"], dcfg.get("request_timeout_s", 10))
+        return HttpService(dcfg["service_url"], dcfg.get("request_timeout_s", 10),
+                           max_retries=int(dcfg.get("max_retries", 2)),
+                           health_timeout_s=dcfg.get("health_timeout_s", 60))
     return MockService(dcfg.get("mock_threshold", 0.5), dcfg.get("low_confidence_margin", 0.1))
 
 
@@ -141,27 +183,50 @@ def release_batch(dcfg: dict[str, Any], k: int) -> pd.DataFrame:
     return batch
 
 
-def score_batch(batch: pd.DataFrame, service) -> pd.DataFrame:
-    """Every comment through the service. The result holds no text, only its hash."""
-    rows = []
-    for record in batch[["id", "text"]].itertuples(index=False):
-        started = time.perf_counter()
-        response = service.predict(record.text)
-        row = {
-            "id": str(record.id),
-            "text_sha256": hashlib.sha256(record.text.encode("utf-8")).hexdigest(),
-            "char_len": len(record.text),
-            "model_version": response["model_version"],
-            "flag": bool(response["flag"]),
-            "low_confidence": bool(response["low_confidence"]),
-            "latency_ms": (response["latency_ms"] if response.get("latency_ms") is not None
-                           else (time.perf_counter() - started) * 1000),
-        }
-        for label in LABELS:
-            row[f"score_{label}"] = float(response["scores"][label])
-            row[f"flagged_{label}"] = bool(response["flagged"][label])
-        rows.append(row)
-    return pd.DataFrame(rows)
+def _score_one(record_id: Any, text: str, service) -> dict[str, Any]:
+    started = time.perf_counter()
+    try:
+        response = service.predict(text)
+    except requests.RequestException as exc:
+        raise DriftBatchError(
+            f"Scoring failed for comment {record_id} after retries: {exc}"
+        ) from exc
+    row = {
+        "id": str(record_id),
+        "text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "char_len": len(text),
+        "model_version": response["model_version"],
+        "flag": bool(response["flag"]),
+        "low_confidence": bool(response["low_confidence"]),
+        "latency_ms": (response["latency_ms"] if response.get("latency_ms") is not None
+                       else (time.perf_counter() - started) * 1000),
+    }
+    for label in LABELS:
+        row[f"score_{label}"] = float(response["scores"][label])
+        row[f"flagged_{label}"] = bool(response["flagged"][label])
+    return row
+
+
+def score_batch(batch: pd.DataFrame, service, workers: int = 1) -> pd.DataFrame:
+    """Every comment through the service. The result holds no text, only its hash.
+
+    With workers > 1, requests run in parallel; the rows keep the batch's order. A comment that
+    still fails after its retries fails the whole batch, so a broken service never yields a
+    partial batch. The first failure stops the batch at once: requests still queued are
+    cancelled, so only the few already in flight finish before the error is raised.
+    """
+    records = list(batch[["id", "text"]].itertuples(index=False))
+    if workers <= 1:
+        return pd.DataFrame([_score_one(r.id, r.text, service) for r in records])
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(_score_one, r.id, r.text, service) for r in records]
+        try:
+            for future in as_completed(futures):
+                future.result()  # raises the first failure as soon as it happens
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            raise
+        return pd.DataFrame([future.result() for future in futures])
 
 
 def evaluate(predictions: pd.DataFrame, gold: pd.DataFrame, labels: list[str]) -> dict[str, Any]:
@@ -217,6 +282,7 @@ def _current(dcfg: dict[str, Any]) -> tuple[dict[str, Any], int]:
         raise DriftBatchError("no drift batch in progress: run the release step first")
     return state, int(state["current"])
 
+
 def _evaluate_last_batch(dcfg: dict[str, Any], state: dict[str, Any]) -> None:
     """The last batch has no next run to evaluate it, so the first finished-stream run does.
 
@@ -268,7 +334,10 @@ def step_drift(cfg: dict[str, Any]) -> dict[str, Any]:
 def step_score(cfg: dict[str, Any]) -> dict[str, Any]:
     dcfg = cfg["drift_ingest"]
     _, k = _current(dcfg)
-    predictions = score_batch(release_batch(dcfg, k), get_service(dcfg))
+    service = get_service(dcfg)
+    service.health()  # a down service fails here, before any comment is sent
+    predictions = score_batch(release_batch(dcfg, k), service,
+                              workers=int(dcfg.get("workers", 1)))
     path = _pred_path(dcfg, k)
     path.parent.mkdir(parents=True, exist_ok=True)
     predictions.to_parquet(path, index=False)
@@ -325,6 +394,7 @@ def step_finish(cfg: dict[str, Any]) -> dict[str, Any]:
     save_state(dcfg, state)
     logger.info("Drift batch %d done: flag rate %.3f", k, work.get("flag_rate", float("nan")))
     return {"batch": k, "flag_rate": work.get("flag_rate")}
+
 
 # ---------------------------------------------------------------- retraining trigger
 
@@ -435,6 +505,7 @@ def step_check(cfg: dict[str, Any]) -> dict[str, Any] | bool:
     decision = check_thresholds(cfg)
     return decision if decision["trigger"] else False
 
+
 def run(cfg: dict[str, Any]) -> dict[str, Any]:
     """Handle the next batch, all steps in order. Returns the run summary."""
     summary: dict[str, Any] = {"task": "drift_ingest", "dropped": {}}
@@ -451,12 +522,9 @@ def run(cfg: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
-
 def main() -> None:
     print(json.dumps(run(load_config()), indent=2, default=str))
 
 
 if __name__ == "__main__":
     main()
-
-
