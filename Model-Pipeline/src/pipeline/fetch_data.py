@@ -9,8 +9,9 @@ can point ``paths.official_dir`` and ``pipeline.data_dir`` at it:
     python -m src.pipeline.fetch_data --out /tmp/processed --tables train val gate bias
 
 A retraining run also needs the Civil drift batches it trains on and holds out
-(docs/retraining.md): ``--drift-batches`` copies ``civil/drift/batch_<k>.parquet`` into
-``<out>/civil/drift/``, where the retraining config reads them:
+(docs/retraining.md): ``--drift-batches 0 1 2`` copies ``civil/drift/batch_00.parquet``,
+``batch_01.parquet`` and ``batch_02.parquet`` (two-digit, zero-padded, as in processed.dvc)
+into ``<out>/civil/drift/``, where the retraining config reads them:
 
     python -m src.pipeline.fetch_data --out /tmp/processed \
         --tables train val gate bias h2 obfuscation --drift-batches 0 1 2
@@ -42,7 +43,10 @@ def _dvc_open(path: str, repo: str, rev: str | None):
 
 
 def drift_batch_path(k: int) -> str:
-    """A drift batch's path relative to the processed folder (civil/drift/batch_<k>.parquet)."""
+    """A drift batch's path relative to the processed folder: civil/drift/batch_XX.parquet.
+
+    XX is two digits, zero-padded (batch 3 is batch_03.parquet), as in processed.dvc.
+    """
     return f"{DRIFT_DIR}/batch_{k:02d}.parquet"
 
 
@@ -72,7 +76,7 @@ def fetch(tables: list[str], out: Path, repo: Path = REPO_ROOT, rev: str | None 
           opener=_dvc_open, drift_batches: list[int] | None = None) -> dict[str, int]:
     """Copy each table's file, and each requested drift batch, to ``out/<relative path>``.
 
-    Returns the bytes written per table and per drift batch (``drift_batch_<k>``).
+    Returns the bytes written per table and per drift batch (``drift_batch_XX``, zero-padded).
     """
     drift_batches = list(drift_batches or [])
     if not tables and not drift_batches:
