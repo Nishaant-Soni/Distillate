@@ -12,8 +12,9 @@ Each run of drift_ingest_dag handles the next batch of data/processed/civil/drif
 4. evaluate: attach the gold labels to the previous batch's predictions (the "delayed" labels)
    and export its AUC and F1 per label;
 5. overrides: merge the moderation queue's overrides (a stub until the GCS feedback log exists);
-6. finish: write the batch record and move the stream on; then check_thresholds decides
-   whether to start retrain_dag.
+6. finish: write the batch record and move the stream on; then the canary replay
+   (scripts/canary.py, metrics added to the batch record), and check_thresholds, which
+   decides whether to start retrain_dag.
 
 Scoring goes to drift_ingest.service_url (the live endpoint, through HttpService: requests in
 parallel over reused connections, with retries and a /health check first), or to MockService
@@ -22,7 +23,8 @@ parallel over reused connections, with retries and a /health check first), or to
 drift_ingest.scenario (off by default) can disguise part of chosen batches for the closed-loop
 demo, in memory only, with Phase 1's substitution trick (see scenario_batch).
 
-Run one batch on its own: python -m scripts.drift_ingest
+Run one batch on its own (drift only; the canary runs in the DAG, or with
+python -m scripts.canary): python -m scripts.drift_ingest
 """
 
 from __future__ import annotations
@@ -470,6 +472,48 @@ def step_finish(cfg: dict[str, Any]) -> dict[str, Any]:
     return {"batch": k, "flag_rate": work.get("flag_rate")}
 
 
+# ---------------------------------------------------------------- canary (after each batch)
+
+
+def step_canary(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Replay the labeled canary sets through the service, after the batch just finished.
+
+    Runs scripts/canary.py (its report and Prometheus file go to canary.output_dir) against the
+    same service the batch was scored by: drift_ingest.service_url, or the mock when that is
+    unset. The canary's metrics (no comment text) are added to the batch record under "canary".
+    drift_ingest.canary_every_run switches it off; drift_ingest.canary_max_rows caps each set
+    (for the demo schedule) without changing canary.max_rows.
+    """
+    from scripts import canary  # imported here, so a missing canary config can't break drift
+
+    dcfg = cfg["drift_ingest"]
+    state = load_state(dcfg)
+    k = state["next_batch"] - 1
+    if not dcfg.get("canary_every_run", True):
+        logger.info("Canary skipped for batch %d (drift_ingest.canary_every_run is false)", k)
+        return {"batch": k, "status": "skipped"}
+
+    run_cfg = cfg
+    if dcfg.get("canary_max_rows"):
+        run_cfg = {**cfg, "canary": {**cfg["canary"], "max_rows": dcfg["canary_max_rows"]}}
+    if dcfg.get("service_url"):
+        canary.run(run_cfg, url=dcfg["service_url"])
+    else:
+        canary.run(run_cfg, predict=get_service(dcfg).predict)
+
+    report_path = resolve(cfg["canary"]["output_dir"]) / "canary_report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    result = {"batch": k, "status": "ok", "sets": report.get("sets", {})}
+
+    record = state["batches"].setdefault(str(k), {"batch": k})
+    record["canary"] = result
+    save_state(dcfg, state)
+    atomic_write(_reports(dcfg) / f"batch_{k:02d}.json",
+                 json.dumps(record, indent=2, default=str))
+    logger.info("Canary after batch %d: %s", k, ", ".join(result["sets"]))
+    return {"batch": k, "status": "ok", "sets": list(result["sets"])}
+
+
 # ---------------------------------------------------------------- retraining trigger
 
 
@@ -581,7 +625,7 @@ def step_check(cfg: dict[str, Any]) -> dict[str, Any] | bool:
 
 
 def run(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Handle the next batch, all steps in order. Returns the run summary."""
+    """Handle the next batch, all steps in order (no canary). Returns the run summary."""
     summary: dict[str, Any] = {"task": "drift_ingest", "dropped": {}}
     with timed(summary):
         if not step_release(cfg):

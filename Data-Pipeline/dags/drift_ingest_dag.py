@@ -3,8 +3,10 @@
 Each run takes the next of the 20 drift batches through scripts/drift_ingest.py:
 release (schema, size and id checks), drift statistics, scoring through the serving API,
 evaluation of the previous batch with its delayed gold labels, the moderation overrides, and
-finish (the batch record, and the stream moved on by one). Then check_thresholds starts
+finish (the batch record, and the stream moved on by one). Then canary_replay replays the
+labeled canary sets through the same service (scripts/canary.py), and check_thresholds starts
 retrain_dag on a breach, with a cooldown, and not before three batches are out.
+check_thresholds runs even if the canary fails, so a breach is never missed because of it.
 
 Scoring goes to drift_ingest.service_url, or to a mock of the v4 section 2.4 API while that is
 unset. Drift comes from scripts/drift.py; the overrides step is a stub until the feedback log
@@ -32,6 +34,7 @@ STEPS = [
     ("evaluate_previous", "step_evaluate"),
     ("merge_overrides", "step_overrides"),
     ("finish_batch", "step_finish"),
+    ("canary_replay", "step_canary"),
 ]
 
 
@@ -55,13 +58,16 @@ def _schedule() -> str | None:
         return None
     return dcfg.get("schedules", {}).get(dcfg.get("schedule", "demo"))
 
+
 def _retrain_dag_id() -> str:
+    """The DAG check_thresholds starts on a breach (drift_ingest.thresholds.retrain_dag_id)."""
     try:
         from scripts.utils import load_config
 
         return load_config()["drift_ingest"]["thresholds"]["retrain_dag_id"]
     except Exception:  # a broken config must not break DAG parsing
         return "retrain_dag"
+
 
 with DAG(
     dag_id="drift_ingest_dag",
@@ -78,7 +84,7 @@ with DAG(
         "execution_timeout": timedelta(minutes=30),
         "on_failure_callback": task_failure_callback,
     },
-    tags=["drift", "phase2"],
+    tags=["drift", "phase3"],
 ) as dag:
     previous = ShortCircuitOperator(
         task_id="release_batch", python_callable=_step, op_kwargs={"name": "step_release"}
@@ -87,8 +93,12 @@ with DAG(
         task = PythonOperator(task_id=task_id, python_callable=_step, op_kwargs={"name": func})
         previous >> task
         previous = task
+
     check = ShortCircuitOperator(
-        task_id="check_thresholds", python_callable=_step, op_kwargs={"name": "step_check"}
+        task_id="check_thresholds",
+        python_callable=_step,
+        op_kwargs={"name": "step_check"},
+        trigger_rule="all_done",  # runs even if canary_replay failed
     )
     trigger = TriggerDagRunOperator(
         task_id="trigger_retrain",
