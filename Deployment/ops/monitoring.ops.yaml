@@ -6,6 +6,8 @@
 # * Prometheus loads prometheus.ops.yml: the Pushgateway, no mock.
 # * The Pushgateway also joins the distillate-ops network, which airflow.ops.yaml creates (Airflow
 #   starts first in startup.sh), so Airflow's tasks push to http://pushgateway:9091.
+# * Grafana also loads the alert rules and the Slack contact point (grafana/alerting/), with the
+#   webhook from Secret Manager (slack-webhook-url, written to .env by startup.sh).
 services:
   prometheus:
     ports: !override
@@ -24,6 +26,11 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?grafana-admin-password is empty in Secret Manager}
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
+      # Grafana alerting (v5: "All alerts go to Slack"): the contact point reads this.
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+    volumes:
+      # Alert rules and the Slack contact point, on the VM only (locally nothing posts to Slack).
+      - ./grafana/alerting:/etc/grafana/provisioning/alerting:ro
     restart: unless-stopped
 
 networks:

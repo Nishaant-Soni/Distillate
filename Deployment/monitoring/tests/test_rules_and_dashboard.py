@@ -79,9 +79,11 @@ def dashboard():
 
 
 def _targets(dashboard):
+    """Every Prometheus query in the dashboard (Cloud Monitoring targets have no expr)."""
     for panel in dashboard["panels"]:
         for target in panel.get("targets", []):
-            yield panel, target["expr"]
+            if "expr" in target:
+                yield panel, target["expr"]
 
 
 def test_every_rule_is_well_formed(active, planned):
@@ -124,10 +126,35 @@ def test_dashboard_marks_every_panel_that_needs_a_planned_metric(dashboard, know
 def test_dashboard_is_well_formed(dashboard):
     ids = [panel["id"] for panel in dashboard["panels"]]
     assert len(ids) == len(set(ids)), "panel ids must be unique"
+    provisioned = {ds["uid"] for ds in yaml.safe_load(
+        (HERE / "grafana" / "provisioning" / "datasources.yml").read_text())["datasources"]}
+    assert provisioned == {"prometheus", "cloud-monitoring"}
     for panel in dashboard["panels"]:
-        if panel["type"] == "timeseries":
-            assert panel["datasource"]["uid"] == "prometheus", panel["title"]
-            assert panel["targets"] and all(t["expr"] for t in panel["targets"]), panel["title"]
+        if panel["type"] != "timeseries":
+            continue
+        assert panel["datasource"]["uid"] in provisioned, panel["title"]
+        assert panel["targets"], panel["title"]
+        for target in panel["targets"]:
+            if panel["datasource"]["uid"] == "prometheus":
+                assert target["expr"], panel["title"]
+            else:  # Cloud Monitoring, Builder format, on distillate-api
+                assert target["queryType"] == "timeSeriesList", panel["title"]
+                series = target["timeSeriesList"]
+                assert series["projectName"] == "distillate-mlops", panel["title"]
+                assert series["filters"][:2] == ["metric.type", "="], panel["title"]
+                assert series["filters"][2].startswith("run.googleapis.com/"), panel["title"]
+                assert "distillate-api" in series["filters"], panel["title"]
+
+
+def test_the_service_row_reads_cloud_run_metrics(dashboard):
+    """v5 6.1: latency, requests, errors and instances come from Cloud Monitoring."""
+    by_title = {p["title"]: p for p in dashboard["panels"]}
+    for title in ("Latency p50 / p95", "Requests per second",
+                  "Errors (5xx responses per second)", "Instances"):
+        assert by_title[title]["datasource"]["uid"] == "cloud-monitoring", title
+    reducers = [t["timeSeriesList"]["crossSeriesReducer"]
+                for t in by_title["Latency p50 / p95"]["targets"]]
+    assert reducers == ["REDUCE_PERCENTILE_50", "REDUCE_PERCENTILE_95"]
 
 
 def test_dashboard_has_the_v4_panels(dashboard):
@@ -216,3 +243,78 @@ def test_the_ops_vm_wiring_agrees():
     assert "distillate-ops" in airflow["services"]["airflow-scheduler"]["networks"]
     startup = (OPS / "startup.sh").read_text(encoding="utf-8")
     assert "PUSHGATEWAY_URL=http://pushgateway:9091" in startup
+
+
+# ---------------------------------------------------------------- Grafana alerting (to Slack)
+
+ALERTING = HERE / "grafana" / "alerting"
+
+
+def test_grafana_rules_are_up_to_date_with_the_prometheus_rules():
+    """grafana/alerting/rules.yml is generated; regenerate with `python grafana_rules.py`."""
+    import grafana_rules
+
+    committed = (ALERTING / "rules.yml").read_text(encoding="utf-8")
+    assert committed == grafana_rules.render(), "rules.yml is stale: run python grafana_rules.py"
+
+
+def test_every_active_rule_reaches_grafana_unchanged(active):
+    grafana = [r for g in yaml.safe_load((ALERTING / "rules.yml").read_text())["groups"]
+               for r in g["rules"]]
+    by_title = {r["title"]: r for r in grafana}
+    assert set(by_title) == {r["alert"] for r in active} | {"DistillateLatencyP95High"}
+    uids = [r["uid"] for r in grafana]
+    assert len(uids) == len(set(uids)) and all(len(u) <= 40 for u in uids)
+    for rule in active:
+        g = by_title[rule["alert"]]
+        assert g["for"] == rule.get("for", "0m") and g["labels"] == rule["labels"]
+        assert " ".join(rule["expr"].split()) == g["data"][0]["model"]["expr"]
+        assert g["data"][0]["datasourceUid"] == "prometheus"
+        assert g["noDataState"] == "OK" and g["condition"] == "C"
+        assert "$value " not in " ".join(g["annotations"].values())  # rewritten for Grafana
+
+
+def test_the_slack_webhook_is_never_in_the_repository():
+    text = (ALERTING / "contact_points.yml").read_text(encoding="utf-8")
+    assert "hooks.slack.com" not in text
+    [point] = yaml.safe_load(text)["contactPoints"]
+    assert point["receivers"][0]["settings"]["url"] == "$SLACK_WEBHOOK_URL"
+    [policy] = yaml.safe_load(text)["policies"]
+    assert policy["receiver"] == point["name"]  # every alert goes to Slack
+
+
+def test_slack_alerting_is_loaded_on_the_ops_vm_only():
+    mount = "./grafana/alerting:/etc/grafana/provisioning/alerting:ro"
+    local = _compose(HERE / "docker-compose.yml")["services"]["grafana"]
+    ops = _compose(OPS / "monitoring.ops.yaml")["services"]["grafana"]
+    assert mount not in local["volumes"] and mount in ops["volumes"]
+    assert "SLACK_WEBHOOK_URL" in ops["environment"]
+    assert "SLACK_WEBHOOK_URL=$(secret slack-webhook-url)" in (OPS / "startup.sh").read_text()
+
+
+def test_the_latency_alert_reads_cloud_runs_own_metric():
+    """v5: "move the latency rule to Cloud Run's latency metric", in the Builder format (the
+    promQL query type has a reported alerting bug in the Cloud Monitoring plugin)."""
+    import grafana_rules
+
+    rules = {r["title"]: r for g in yaml.safe_load((ALERTING / "rules.yml").read_text())["groups"]
+             for r in g["rules"]}
+    rule = rules["DistillateLatencyP95High"]
+    query = rule["data"][0]
+    assert query["datasourceUid"] == "cloud-monitoring"
+    assert query["model"]["queryType"] == "timeSeriesList"  # not promQL
+    series = query["model"]["timeSeriesList"]
+    assert series["filters"][2] == "run.googleapis.com/request_latencies"
+    assert "distillate-api" in series["filters"]
+    assert series["crossSeriesReducer"] == "REDUCE_PERCENTILE_95"
+    [condition] = rule["data"][2]["model"]["conditions"]
+    assert condition["evaluator"] == {"type": "gt",
+                                      "params": [grafana_rules.LATENCY_THRESHOLD_MS]}
+    assert rule["noDataState"] == "OK"  # no traffic, at zero instances, is healthy
+
+
+def test_thresholds_doc_covers_the_grafana_rules():
+    doc = THRESHOLDS.read_text(encoding="utf-8")
+    titles = [r["title"] for g in yaml.safe_load((ALERTING / "rules.yml").read_text())["groups"]
+              for r in g["rules"]]
+    assert not [t for t in titles if f"`{t}`" not in doc]
