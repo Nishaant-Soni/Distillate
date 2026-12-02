@@ -16,8 +16,11 @@ Each run of drift_ingest_dag handles the next batch of data/processed/civil/drif
    whether to start retrain_dag.
 
 Scoring goes to drift_ingest.service_url (the live endpoint, through HttpService: requests in
-parallel, with retries and a /health check first), or to MockService (deterministic scores in
-the section 2.4 format) when it is unset, as in the tests.
+parallel over reused connections, with retries and a /health check first), or to MockService
+(deterministic scores in the section 2.4 format) when it is unset, as in the tests.
+
+drift_ingest.scenario (off by default) can disguise part of chosen batches for the closed-loop
+demo, in memory only, with Phase 1's substitution trick (see scenario_batch).
 
 Run one batch on its own: python -m scripts.drift_ingest
 """
@@ -27,6 +30,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
@@ -41,6 +46,7 @@ from sklearn.metrics import f1_score, roc_auc_score
 from scripts import drift
 from scripts.columns import LABELS
 from scripts.errors import DriftBatchError
+from scripts.obfuscate import substitute
 from scripts.utils import PIPELINE_ROOT, atomic_write, get_logger, load_config, timed
 
 logger = get_logger(__name__)
@@ -108,17 +114,37 @@ class MockService:
 class HttpService:
     """The live endpoint: POST {url}/predict with {"text": ...} (CONTRACTS.md section 4).
 
-    A request is retried up to max_retries times (after 1 s, then 2 s) when the connection
-    drops, times out, or the service answers 5xx or 429; other errors (such as a 422) are not.
+    Each worker thread keeps one requests.Session, so its requests reuse one connection (one
+    TLS handshake) instead of opening a new one per comment. A request is retried up to
+    max_retries times (after 1 s, then 2 s) when the connection drops (including a dropped TLS
+    handshake), times out, or the service answers 5xx or 429; other errors (such as a 422)
+    are not.
     """
 
     def __init__(self, url: str, timeout_s: float, max_retries: int = 2,
                  health_timeout_s: float = 60):
         self.url, self.timeout_s = url.rstrip("/"), timeout_s
         self.max_retries, self.health_timeout_s = max_retries, health_timeout_s
+        self._local = threading.local()
+
+    def _session(self) -> requests.Session:
+        """This thread's session (created on first use)."""
+        session = getattr(self._local, "session", None)
+        if session is None:
+            session = requests.Session()
+            self._local.session = session
+        return session
+
+    def _drop_session(self) -> None:
+        """Close this thread's session, so a retry starts on a fresh connection."""
+        session = getattr(self._local, "session", None)
+        if session is not None:
+            session.close()
+        self._local.session = None
 
     @staticmethod
     def _retryable(exc: requests.RequestException) -> bool:
+        # requests.exceptions.SSLError is a ConnectionError, so a dropped handshake is retried.
         if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
             return True
         status = getattr(getattr(exc, "response", None), "status_code", None)
@@ -127,13 +153,14 @@ class HttpService:
     def predict(self, text: str) -> dict[str, Any]:
         for attempt in range(self.max_retries + 1):
             try:
-                response = requests.post(f"{self.url}/predict", json={"text": text},
-                                         timeout=self.timeout_s)
+                response = self._session().post(f"{self.url}/predict", json={"text": text},
+                                                timeout=self.timeout_s)
                 response.raise_for_status()
                 return response.json()
             except requests.RequestException as exc:
                 if attempt == self.max_retries or not self._retryable(exc):
                     raise
+                self._drop_session()
                 time.sleep(2 ** attempt)
         raise AssertionError("unreachable")
 
@@ -181,6 +208,51 @@ def release_batch(dcfg: dict[str, Any], k: int) -> pd.DataFrame:
     if set(batch["id"].astype(str)) != expected:
         raise DriftBatchError(f"batch {k}: ids differ from {dcfg['manifest']}")
     return batch
+
+
+# ---------------------------------------------------------------- demo scenario (off by default)
+
+
+def obfuscate(text: str, record_id: Any, seed: int) -> str:
+    """Phase 1's substitution trick (scripts/obfuscate.py): idiot -> 1d10t, same length.
+
+    Each of a e i l o s t becomes a look-alike digit with probability 0.5. The generator is
+    seeded from the scenario seed and the comment's id, so a comment always gets the same
+    changes, in every step.
+    """
+    return substitute(text, random.Random(f"{seed}:drift_scenario:{record_id}"))
+
+
+def _attacked(record_id: Any, seed: int, fraction: float) -> bool:
+    """Whether a comment is disguised: from a hash of its id, so every step picks the same ones."""
+    digest = hashlib.sha256(f"{seed}:{record_id}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:4], "big") / 2**32 < fraction
+
+
+def scenario_batch(dcfg: dict[str, Any], k: int) -> tuple[pd.DataFrame, dict[str, Any] | None]:
+    """Batch k as the drift and scoring steps see it: released, then attacked if configured.
+
+    drift_ingest.scenario.kind = obfuscation disguises a share of the comments of the listed
+    batches, in memory only: the DVC-versioned files, the ids and the gold labels don't change,
+    so a disguised toxic comment is still toxic when its delayed labels arrive.
+    """
+    batch = release_batch(dcfg, k)
+    scfg = dcfg.get("scenario") or {}
+    if scfg.get("kind") != "obfuscation" or k not in scfg.get("batches", []):
+        return batch, None
+    fraction, seed = float(scfg.get("fraction", 0.5)), int(scfg.get("seed", 42))
+    mask = batch["id"].map(lambda i: _attacked(i, seed, fraction)).astype(bool)
+    batch = batch.copy()
+    batch.loc[mask, "text"] = [
+        obfuscate(text, record_id, seed)
+        for text, record_id in zip(batch.loc[mask, "text"], batch.loc[mask, "id"], strict=True)
+    ]
+    logger.warning("Scenario: %d of %d comments in batch %d disguised (demo obfuscation attack)",
+                   int(mask.sum()), len(batch), k)
+    return batch, {"kind": "obfuscation", "rows": int(mask.sum()), "fraction": fraction}
+
+
+# ---------------------------------------------------------------- scoring
 
 
 def _score_one(record_id: Any, text: str, service) -> dict[str, Any]:
@@ -325,8 +397,10 @@ def step_drift(cfg: dict[str, Any]) -> dict[str, Any]:
     baseline = drift.load_baseline(
         cfg, build_if_missing=bool(dcfg.get("build_baseline_if_missing", False))
     )
+    batch, scenario = scenario_batch(dcfg, k)
     work = _load_work(dcfg, k)
-    work["drift"] = drift.input_drift(release_batch(dcfg, k), baseline, cfg)
+    work["scenario"] = scenario
+    work["drift"] = drift.input_drift(batch, baseline, cfg)
     _save_work(dcfg, k, work)
     return work["drift"]
 
@@ -336,7 +410,7 @@ def step_score(cfg: dict[str, Any]) -> dict[str, Any]:
     _, k = _current(dcfg)
     service = get_service(dcfg)
     service.health()  # a down service fails here, before any comment is sent
-    predictions = score_batch(release_batch(dcfg, k), service,
+    predictions = score_batch(scenario_batch(dcfg, k)[0], service,
                               workers=int(dcfg.get("workers", 1)))
     path = _pred_path(dcfg, k)
     path.parent.mkdir(parents=True, exist_ok=True)
