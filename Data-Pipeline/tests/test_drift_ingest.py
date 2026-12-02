@@ -394,9 +394,13 @@ def test_a_failure_stops_the_batch_without_waiting_for_the_rest():
 # ---------------------------------------------------------------- the demo scenario
 
 
-def test_obfuscate_swaps_letters_for_digits():
-    assert di.obfuscate("idiot") == "1d10t"
-    assert len(di.obfuscate("made-up comment")) == len("made-up comment")
+def test_obfuscate_uses_phase_1s_substitution():
+    text = "idiot is a test"
+    first = di.obfuscate(text, "c1", seed=42)
+    assert first == di.obfuscate(text, "c1", seed=42)  # same comment, same changes
+    assert first != text and len(first) == len(text)
+    changed = {new for old, new in zip(text, first, strict=True) if old != new}
+    assert changed <= set("4310157")  # only Phase 1's look-alike digits
 
 
 def test_no_scenario_by_default(tmp_path):

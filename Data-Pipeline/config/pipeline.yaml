@@ -206,8 +206,8 @@ drift_ingest:
                                                # submit_training waits up to about 5 h)
     retrain_dag_id: retrain_dag
   scenario:                                    # a demo attack on the stream; off unless kind is set
-    kind: null                                 # null, or obfuscation (idiot -> 1d10t, in memory only)
-    batches: [2]                               # attacked batches; after batch 2 a retrain is first allowed
+    kind: null                          # null, or obfuscation: Phase 1's substitution trick
+    batches: [2]                               # attacked batches. After batch 2 a retrain is first
     fraction: 0.5                              # share of each attacked batch's comments disguised
     seed: 42
   eval_labels: [toxicity, obscene, threat, insult, identity_attack]   # Civil: no severe_toxicity

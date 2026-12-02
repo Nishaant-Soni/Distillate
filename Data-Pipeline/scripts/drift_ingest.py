@@ -20,7 +20,7 @@ parallel over reused connections, with retries and a /health check first), or to
 (deterministic scores in the section 2.4 format) when it is unset, as in the tests.
 
 drift_ingest.scenario (off by default) can disguise part of chosen batches for the closed-loop
-demo, in memory only (see scenario_batch).
+demo, in memory only, with Phase 1's substitution trick (see scenario_batch).
 
 Run one batch on its own: python -m scripts.drift_ingest
 """
@@ -30,6 +30,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import random
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -45,6 +46,7 @@ from sklearn.metrics import f1_score, roc_auc_score
 from scripts import drift
 from scripts.columns import LABELS
 from scripts.errors import DriftBatchError
+from scripts.obfuscate import substitute
 from scripts.utils import PIPELINE_ROOT, atomic_write, get_logger, load_config, timed
 
 logger = get_logger(__name__)
@@ -133,6 +135,13 @@ class HttpService:
             self._local.session = session
         return session
 
+    def _drop_session(self) -> None:
+        """Close this thread's session, so a retry starts on a fresh connection."""
+        session = getattr(self._local, "session", None)
+        if session is not None:
+            session.close()
+        self._local.session = None
+
     @staticmethod
     def _retryable(exc: requests.RequestException) -> bool:
         # requests.exceptions.SSLError is a ConnectionError, so a dropped handshake is retried.
@@ -151,7 +160,7 @@ class HttpService:
             except requests.RequestException as exc:
                 if attempt == self.max_retries or not self._retryable(exc):
                     raise
-                self._local.session = None  # start the retry on a fresh connection
+                self._drop_session()
                 time.sleep(2 ** attempt)
         raise AssertionError("unreachable")
 
@@ -203,14 +212,15 @@ def release_batch(dcfg: dict[str, Any], k: int) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- demo scenario (off by default)
 
-# Character substitution, the first trick of the Phase 1 obfuscation set (idiot -> 1d10t).
-LEET = str.maketrans({"a": "4", "e": "3", "i": "1", "o": "0", "s": "5",
-                      "A": "4", "E": "3", "I": "1", "O": "0", "S": "5"})
 
+def obfuscate(text: str, record_id: Any, seed: int) -> str:
+    """Phase 1's substitution trick (scripts/obfuscate.py): idiot -> 1d10t, same length.
 
-def obfuscate(text: str) -> str:
-    """Disguise a comment by swapping letters for look-alike digits (same length)."""
-    return text.translate(LEET)
+    Each of a e i l o s t becomes a look-alike digit with probability 0.5. The generator is
+    seeded from the scenario seed and the comment's id, so a comment always gets the same
+    changes, in every step.
+    """
+    return substitute(text, random.Random(f"{seed}:drift_scenario:{record_id}"))
 
 
 def _attacked(record_id: Any, seed: int, fraction: float) -> bool:
@@ -233,7 +243,10 @@ def scenario_batch(dcfg: dict[str, Any], k: int) -> tuple[pd.DataFrame, dict[str
     fraction, seed = float(scfg.get("fraction", 0.5)), int(scfg.get("seed", 42))
     mask = batch["id"].map(lambda i: _attacked(i, seed, fraction)).astype(bool)
     batch = batch.copy()
-    batch.loc[mask, "text"] = batch.loc[mask, "text"].map(obfuscate)
+    batch.loc[mask, "text"] = [
+        obfuscate(text, record_id, seed)
+        for text, record_id in zip(batch.loc[mask, "text"], batch.loc[mask, "id"], strict=True)
+    ]
     logger.warning("Scenario: %d of %d comments in batch %d disguised (demo obfuscation attack)",
                    int(mask.sum()), len(batch), k)
     return batch, {"kind": "obfuscation", "rows": int(mask.sum()), "fraction": fraction}
