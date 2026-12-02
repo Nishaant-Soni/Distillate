@@ -310,13 +310,13 @@ def test_parallel_scoring_keeps_the_order():
 def test_a_failed_request_is_retried(monkeypatch):
     calls = []
 
-    def flaky_post(url, json, timeout):
+    def flaky_post(self, url, json, timeout):
         calls.append(url)
         if len(calls) == 1:
-            raise requests.ConnectionError("dropped")
+            raise requests.exceptions.SSLError("handshake dropped")  # a ConnectionError
         return FakeResponse(a_response())
 
-    monkeypatch.setattr(di.requests, "post", flaky_post)
+    monkeypatch.setattr(di.requests.Session, "post", flaky_post)
     monkeypatch.setattr(di.time, "sleep", lambda s: None)
     service = di.HttpService("http://example.invalid", timeout_s=1, max_retries=2)
     assert service.predict("a comment")["model_version"] == "mock-0"
@@ -324,10 +324,10 @@ def test_a_failed_request_is_retried(monkeypatch):
 
 
 def test_a_request_that_keeps_failing_fails_the_batch(monkeypatch):
-    def down(url, json, timeout):
+    def down(self, url, json, timeout):
         raise requests.ConnectionError("down")
 
-    monkeypatch.setattr(di.requests, "post", down)
+    monkeypatch.setattr(di.requests.Session, "post", down)
     monkeypatch.setattr(di.time, "sleep", lambda s: None)
     service = di.HttpService("http://example.invalid", timeout_s=1, max_retries=2)
     with pytest.raises(DriftBatchError, match="after retries"):
@@ -337,15 +337,29 @@ def test_a_request_that_keeps_failing_fails_the_batch(monkeypatch):
 def test_a_bad_request_is_not_retried(monkeypatch):
     calls = []
 
-    def unprocessable(url, json, timeout):
+    def unprocessable(self, url, json, timeout):
         calls.append(url)
         return FakeResponse({"detail": "bad input"}, status=422)
 
-    monkeypatch.setattr(di.requests, "post", unprocessable)
+    monkeypatch.setattr(di.requests.Session, "post", unprocessable)
     service = di.HttpService("http://example.invalid", timeout_s=1, max_retries=2)
     with pytest.raises(requests.HTTPError):
         service.predict("a comment")
     assert len(calls) == 1
+
+
+def test_a_thread_reuses_its_session(monkeypatch):
+    sessions = []
+
+    def post(self, url, json, timeout):
+        sessions.append(id(self))
+        return FakeResponse(a_response())
+
+    monkeypatch.setattr(di.requests.Session, "post", post)
+    service = di.HttpService("http://example.invalid", timeout_s=1)
+    for _ in range(5):
+        service.predict("a comment")
+    assert len(set(sessions)) == 1  # one connection's session for all five requests
 
 
 def test_health_check_fails_clearly(monkeypatch):
@@ -375,3 +389,61 @@ def test_a_failure_stops_the_batch_without_waiting_for_the_rest():
     with pytest.raises(DriftBatchError, match="after retries"):
         di.score_batch(make_batch(0, n=40), FailsFirst(), workers=2)
     assert len(calls) < 40  # queued requests were cancelled, not all sent
+
+
+# ---------------------------------------------------------------- the demo scenario
+
+
+def test_obfuscate_swaps_letters_for_digits():
+    assert di.obfuscate("idiot") == "1d10t"
+    assert len(di.obfuscate("made-up comment")) == len("made-up comment")
+
+
+def test_no_scenario_by_default(tmp_path):
+    cfg = setup(tmp_path)
+    di.run(cfg)
+    record = json.loads((tmp_path / "reports" / "batch_00.json").read_text())
+    assert record["scenario"] is None
+
+
+def test_scenario_picks_the_same_comments_every_time(tmp_path):
+    cfg = setup(tmp_path, n=4)
+    cfg["drift_ingest"]["scenario"] = {"kind": "obfuscation", "batches": [0], "fraction": 0.5,
+                                       "seed": 42}
+    first, _ = di.scenario_batch(cfg["drift_ingest"], 0)
+    second, _ = di.scenario_batch(cfg["drift_ingest"], 0)
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_obfuscation_scenario_raises_input_drift_on_its_batches_only(tmp_path):
+    (tmp_path / "clean").mkdir()
+    (tmp_path / "attack").mkdir()
+    clean = setup(tmp_path / "clean")
+    attack = setup(tmp_path / "attack")
+    attack["drift_ingest"]["scenario"] = {"kind": "obfuscation", "batches": [0],
+                                          "fraction": 1.0, "seed": 42}
+
+    def nonalpha(root, k):
+        record = json.loads((root / "reports" / f"batch_{k:02d}.json").read_text())
+        return record["drift"]["features"]["nonalpha_share"]["batch_mean"], record["scenario"]
+
+    di.run(clean)
+    di.run(attack)
+    clean_mean, _ = nonalpha(tmp_path / "clean", 0)
+    attack_mean, scenario = nonalpha(tmp_path / "attack", 0)
+    assert scenario == {"kind": "obfuscation", "rows": 4, "fraction": 1.0}
+    assert attack_mean > clean_mean  # disguised comments have more non-letters
+
+    di.run(attack)  # batch 1 isn't in the scenario
+    assert nonalpha(tmp_path / "attack", 1)[1] is None
+
+
+def test_scenario_keeps_ids_and_gold_labels(tmp_path):
+    cfg = setup(tmp_path)
+    cfg["drift_ingest"]["scenario"] = {"kind": "obfuscation", "batches": [0], "fraction": 1.0,
+                                       "seed": 42}
+    original = di.release_batch(cfg["drift_ingest"], 0)
+    attacked, _ = di.scenario_batch(cfg["drift_ingest"], 0)
+    assert list(attacked["id"]) == list(original["id"])
+    assert attacked[LABELS].equals(original[LABELS])
+    assert not attacked["text"].equals(original["text"])
