@@ -16,6 +16,7 @@ from scripts.errors import DriftBatchError
 @pytest.fixture(autouse=True)
 def no_slack(monkeypatch):
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
+    monkeypatch.delenv("CANARY_URL", raising=False)
 
 
 def write_state(cfg, next_batch, records, last_trigger=None, last_trigger_at=None):
@@ -57,13 +58,27 @@ def setup(tmp_path, n_batches=2, n=4):
         batch.to_parquet(batches / f"batch_{k:02d}.parquet", index=False)
         manifest_rows += [{"id": i, "batch": k} for i in batch["id"]]
     pd.DataFrame(manifest_rows).to_csv(tmp_path / "civil_drift_ids.csv", index=False)
+    canary_sets = tmp_path / "canary_sets"
+    canary_sets.mkdir()
+    make_batch(50, n=8).to_parquet(canary_sets / "wikipedia.parquet", index=False)
+    make_batch(51, n=8).to_parquet(canary_sets / "civil.parquet", index=False)
     return {
-        "paths": {"processed_dir": str(tmp_path)},
+        "paths": {"processed_dir": str(tmp_path), "summaries_dir": str(tmp_path / "summaries")},
+        "labels": {"names": list(LABELS)},
         "drift": {
             "baseline_source": str(tmp_path / "train.parquet"),
             "baseline_file": str(tmp_path / "monitoring" / "drift_baseline.json"),
             "psi_bins": 10, "vocab_min_count": 1, "psi_warn": 0.1,
             "psi_alert": 0.25, "psi_epsilon": 0.0001,
+        },
+        "canary": {
+            "service_url": None, "timeout_s": 10, "workers": 2, "max_rows": None,
+            "max_error_fraction": 0.01, "output_dir": str(tmp_path / "canary_reports"),
+            "sets": {
+                "wikipedia": {"path": str(canary_sets / "wikipedia.parquet")},
+                "civil": {"path": str(canary_sets / "civil.parquet"),
+                          "exclude_labels": ["severe_toxicity"]},
+            },
         },
         "drift_ingest": {
             "batches_dir": str(batches), "manifest": str(tmp_path / "civil_drift_ids.csv"),
@@ -73,6 +88,7 @@ def setup(tmp_path, n_batches=2, n=4):
             "mock_threshold": 0.5, "low_confidence_margin": 0.1,
             "eval_labels": ["toxicity", "obscene", "threat", "insult", "identity_attack"],
             "reference_flag_rate": None, "build_baseline_if_missing": True,
+            "canary_every_run": True, "canary_max_rows": None,
             "thresholds": {"psi_alert": 0.25, "delayed_auc_drop": 0.03, "reference_auc": None,
                            "min_next_batch": 3, "cooldown_batches": 2, "cooldown_hours": 6,
                            "retrain_dag_id": "retrain_dag"},
@@ -451,3 +467,66 @@ def test_scenario_keeps_ids_and_gold_labels(tmp_path):
     assert list(attacked["id"]) == list(original["id"])
     assert attacked[LABELS].equals(original[LABELS])
     assert not attacked["text"].equals(original["text"])
+
+
+# ---------------------------------------------------------------- the canary task
+
+
+def test_canary_step_adds_its_metrics_to_the_batch_record(tmp_path):
+    cfg = setup(tmp_path)
+    di.run(cfg)  # batch 0
+    result = di.step_canary(cfg)
+    assert result["batch"] == 0 and set(result["sets"]) == {"wikipedia", "civil"}
+    state = json.loads((tmp_path / "reports" / "state.json").read_text())
+    assert set(state["batches"]["0"]["canary"]["sets"]) == {"wikipedia", "civil"}
+    record = json.loads((tmp_path / "reports" / "batch_00.json").read_text())
+    assert record["canary"]["status"] == "ok"
+    assert (tmp_path / "canary_reports" / "canary_report.json").exists()
+
+
+def test_canary_can_be_switched_off(tmp_path):
+    cfg = setup(tmp_path)
+    cfg["drift_ingest"]["canary_every_run"] = False
+    di.run(cfg)
+    assert di.step_canary(cfg)["status"] == "skipped"
+    state = json.loads((tmp_path / "reports" / "state.json").read_text())
+    assert "canary" not in state["batches"]["0"]
+    assert not (tmp_path / "canary_reports").exists()
+
+
+def test_canary_records_hold_no_comment_text(tmp_path):
+    cfg = setup(tmp_path)
+    di.run(cfg)
+    di.step_canary(cfg)
+    record = (tmp_path / "reports" / "batch_00.json").read_text()
+    assert "made-up comment" not in record  # metrics only
+
+
+def test_canary_on_a_live_url_uses_the_drift_client(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    di.run(cfg)  # batch 0, on the mock
+    sessions = []
+
+    def post(self, url, json, timeout):
+        sessions.append(id(self))
+        return FakeResponse(a_response())
+
+    monkeypatch.setattr(di.requests.Session, "post", post)
+    monkeypatch.setattr(di.requests, "get",
+                        lambda url, timeout: FakeResponse({"status": "ok", "model_version": "m"}))
+    cfg["drift_ingest"]["service_url"] = "http://example.invalid"
+    di.step_canary(cfg)
+    assert len(sessions) == 16  # every canary comment went through HttpService's sessions
+    report = json.loads((tmp_path / "canary_reports" / "canary_report.json").read_text())
+    assert report["service_url"] == "http://example.invalid"  # and the URL is still recorded
+
+
+def test_step_check_waits_while_a_batch_is_in_progress(tmp_path):
+    cfg = setup(tmp_path)
+    write_state(cfg, 3, {2: drifted(0.40)})
+    path = Path(cfg["drift_ingest"]["state_file"])
+    state = json.loads(path.read_text())
+    state["current"] = 3  # batch 3 released, but an earlier step failed
+    path.write_text(json.dumps(state))
+    assert di.step_check(cfg) is False
+    assert "threshold_checks" not in json.loads(path.read_text())  # nothing new decided

@@ -191,6 +191,10 @@ drift_ingest:
   workers: 16                                  # requests in flight at once (well under the 200/s limit)
   max_retries: 2                               # per request, after a dropped connection, timeout, 5xx or 429
   health_timeout_s: 60                         # GET /health before scoring; long enough for a cold start
+  canary_every_run: true                       # canary_replay task after each batch (scripts/canary.py)
+  canary_max_rows: null                        # per canary set for that task; null: all 6,000 (comparable with
+                                               # a full-set reference AUC). A cap (e.g. 500 = 1,000 requests)
+                                               # is faster but measures a subset: don't compare it with one
   mock_threshold: 0.5                          # the live service reads thresholds.json instead
   low_confidence_margin: 0.1                   # v4 section 2.4
   reference_flag_rate: null                    # Civil reference flag rate for flag_rate_drift; null: status unknown
