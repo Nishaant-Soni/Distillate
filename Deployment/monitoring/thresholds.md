@@ -12,8 +12,12 @@ The rules are in two files:
   nothing emits yet, or on a measurement not taken yet (the int8 package's latency). Move a rule
   into the active file once what it needs exists.
 
-Alerts with `action: retrain` are the ones Phase 3 routes to Airflow's REST API to trigger
-`retrain_dag` (v4 section 6). All three are planned, so nothing active can trigger a retrain.
+Alerts are for people (work plan v5, 6.1): the automatic retraining trigger is the
+`check_thresholds` task in `drift_ingest_dag`, which checks its own limits after each batch and
+starts `retrain_dag` with a cooldown, without depending on any alert. Rules labelled
+`action: retrain` mirror the conditions `check_thresholds` retrains on (canary AUC drop,
+delayed-label AUC, PSI), so when one fires, people can see why a retrain started. All three are
+planned, and none of them starts anything.
 
 ## Summary
 
@@ -25,8 +29,8 @@ Alerts with `action: retrain` are the ones Phase 3 routes to Airflow's REST API 
 | `DistillateFlagRateShift` | Hourly flag rate under 0.5x or over 2x its 7-day average, for 30 min, with real traffic | warning | active |
 | `DistillateCanaryAUCDrop` | Canary mean AUC more than 0.02 below its 7-day average, for 3 runs | warning | active (notify only) |
 | `DistillateCanaryFlagRecallDrop` | Canary flag recall more than 5 points below its 7-day average, for 3 runs | warning | active |
-| `DistillateCanaryStale` | Last canary run over 2 hours ago | warning | active |
-| `DistillateCanaryMissing` | No canary series at all for 2 hours | warning | active |
+| `DistillateCanaryStale` | Last canary run over 2 hours ago | warning | planned (continuous canary schedule) |
+| `DistillateCanaryMissing` | No canary series at all for 2 hours | warning | planned (continuous canary schedule) |
 | `DistillateCanaryErrors` | The last canary run had failed calls | warning | active |
 | `DistillateLatencyP95High` | p95 latency above 50 ms for 10 min | warning | planned (int8 package) |
 | `DistillateCanaryAUCDropVsPromoted` | Canary mean AUC more than 0.02 below the promoted model's, for 3 runs | critical | planned, **retrain** |
@@ -77,22 +81,26 @@ difference that matters: it is roughly two standard errors of the Wikipedia cana
 comments. Three consecutive runs (with hourly runs, `for: 3h`) mean a transient problem doesn't
 trigger anything. Two versions of the rule:
 
-- **Active, notify only** (`DistillateCanaryAUCDrop`): against the 7-day average. It can't be what
-  triggers a retrain: after a legitimately promoted model with a slightly lower canary AUC, it would
-  keep firing for days.
-- **Planned, retrain** (`DistillateCanaryAUCDropVsPromoted`): against the promoted model's own
-  canary value, recorded at promotion as `distillate_canary_reference_mean_auc{set}`. A new
-  promotion sets a new reference instead of firing.
+- **Active, notify only** (`DistillateCanaryAUCDrop`): against the 7-day average. It can't stand
+  for a retraining condition: after a legitimately promoted model with a slightly lower canary
+  AUC, it would keep firing for days.
+- **Planned, a retraining condition** (`DistillateCanaryAUCDropVsPromoted`): against the promoted
+  model's own canary value, recorded at promotion as `distillate_canary_reference_mean_auc{set}`.
+  A new promotion sets a new reference instead of firing.
 
 **Flag recall: more than 5 points below the 7-day average, for 3 runs.** Recall is the share of
 toxic canary comments the service flags. A drop is the failure moderation cares about most
 (toxic comments getting through), so it notifies even when AUC holds, for example after a
 threshold change.
 
-**Staleness and absence.** `DistillateCanaryStale` fires when the last run is over 2 hours old
-(twice the planned hourly schedule), but it needs the series to exist. If the series disappears
-entirely (the canary never ran, or its metrics come through a service that is down),
-`DistillateCanaryMissing` (`absent()`, for 2 hours) notices instead.
+**Staleness and absence (planned).** `DistillateCanaryStale` would fire when the last run is over
+2 hours old, and `DistillateCanaryMissing` (`absent()`, for 2 hours) when the series disappears
+entirely. Both assume an hourly canary. Since #81 the canary runs as a task of `drift_ingest_dag`,
+so only when a drift batch runs: by hand, every 5 minutes on the demo schedule, or weekly on the
+real one. With that, and the ops VM off by default, 2-hour windows would fire almost all the
+time, and on every VM start; no single window fits both a 5-minute and a weekly schedule. So
+both are planned until the canary has a continuous schedule on an always-on host. The canary's
+quality alerts stay active, since they compare values rather than timing.
 
 **Errors.** `DistillateCanaryErrors` fires when the last run had any failed calls. The gauge holds
 the last run's count until the next run, so the alert stays active until a clean run (up to the
@@ -105,9 +113,9 @@ sets through the mock showed how few positives some labels have: `canary_civil` 
 and 221 insult positives, but only 14 identity_attack, 12 obscene and **3 threat**. With the mock's
 signal-free scores the common labels sat at AUC 0.48, while threat landed at 0.25 by chance,
 pulling the Civil mean down to 0.42. A real model's AUC on 3 threat comments is just as fragile,
-and the unweighted mean gives those 3 comments the same weight as 286. Before the canary AUC alert
-retrains anything, it should use a mean weighted by positives, or toxicity AUC alone (with flag
-recall alongside).
+and the unweighted mean gives those 3 comments the same weight as 286. Before a canary AUC drop
+serves as a retraining condition (here or in `check_thresholds`), it should use a mean weighted
+by positives, or toxicity AUC alone (with flag recall alongside).
 
 ## Drift (`scripts/drift.py`, via `drift_ingest_dag`; planned)
 
@@ -159,20 +167,26 @@ The service metrics are exactly the v4 section 2.4 names. The others:
 | `distillate_canary_mean_auc`, `distillate_canary_flag_{precision,recall,f1,false_positive_rate}`, `distillate_canary_rows_scored`, `distillate_canary_errors` | `set` | `scripts/canary.py` | exists |
 | `distillate_canary_last_run_timestamp_seconds` | none | `scripts/canary.py` | exists |
 | `distillate_canary_reference_mean_auc` | `set` | recorded at promotion (Phase 3) | planned |
-| `distillate_drift_psi` | `feature` (`char_len`, `oov_rate`, `nonalpha_share`, `flag_rate`), `reference` (`wikipedia_train`, `civil_start`) | `drift_ingest_dag` (Phase 3) | planned |
-| `distillate_delayed_label_mean_auc` | none | `drift_ingest_dag`, mean over the last two batches (Phase 3) | planned |
+| `distillate_drift_psi` | `feature` (`char_len`, `oov_rate`, `nonalpha_share`, `flag_rate`), `reference` (`wikipedia_train`, `civil_start`) | `drift.prometheus_text()`, pushed by `drift_ingest_dag` as job `distillate_drift` | named; pushes pending (`civil_start` not built yet) |
+| `distillate_delayed_label_mean_auc` | none | `drift.prometheus_text(delayed_mean_auc=...)`, mean over the last two batches, job `distillate_drift` | named; pushes pending |
+| `distillate_drift_batch` | none | `drift.prometheus_text(batch=...)`: which batch the drift metrics describe | named; pushes pending |
+
+The canary's metrics reach Prometheus by the same path: the text of `canary.prom`, pushed as job
+`distillate_canary`. Both jobs are pushed with `scripts/metrics_push.py` (a `PUT`, which replaces
+the job's previous metrics) to `PUSHGATEWAY_URL` (`http://pushgateway:9091` on the ops VM), and
+Prometheus keeps the pushed `job` label through `honor_labels`.
 
 ## What changes in Phase 3
 
-- **A separate metrics target for the canary.** Here the mock re-serves `canary.prom` through the
-  service's `/metrics`, but in Phase 3 the canary runs in Airflow, not on Cloud Run, and if the
-  service is down those series would vanish with it. The canary's metrics should go to their own
-  target (a Pushgateway or a textfile collector); `DistillateCanaryMissing` covers the gap until
-  then.
+- **The canary's own metrics target: done.** The canary and the drift checks push to a
+  Pushgateway in the monitoring stack (`scripts/metrics_push.py`), with persistence, so the
+  series no longer depend on the service being up and survive the ops VM's restarts.
 - Measure the int8 package's p95 and activate `DistillateLatencyP95High` against it.
 - Record `distillate_canary_reference_mean_auc` at promotion and activate
   `DistillateCanaryAUCDropVsPromoted`; switch it to a positives-weighted mean or toxicity AUC
   (see "Rare labels").
 - Build the `civil_start` drift reference, export `distillate_drift_psi` and
   `distillate_delayed_label_mean_auc` from `drift_ingest_dag`, and activate the drift rules.
-- Route `action: retrain` alerts through Alertmanager to Airflow's REST API (`retrain_dag`).
+- Send the alerts to Slack (v5: "All alerts go to Slack"): Prometheus here has no Alertmanager,
+  so its rules fire but notify no one. Grafana's alert rules, with a Slack contact point, are the
+  delivery path, including the latency alert on Cloud Run's own latency metric.

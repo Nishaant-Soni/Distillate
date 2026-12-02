@@ -1,21 +1,39 @@
-# Local stack for drafting the dashboards: Prometheus (scrapes the mock, evaluates the alert
-# rules) and Grafana (provisioned with the data source and the dashboard). Phase 2 only; in
-# Phase 3 metrics go Cloud Run sidecar -> Managed Service for Prometheus -> Grafana (v4 section 6).
+# Monitoring stack: Prometheus (scrapes, evaluates the alert rules), the Pushgateway (holds the
+# metrics of short jobs, such as the canary and the drift checks, until Prometheus scrapes them)
+# and Grafana (provisioned with the data source and the dashboard).
 #
+# Locally, with the mock service:
 #   1. python mock_service.py --host 0.0.0.0 --port 8000 --textfile-dir ../../Data-Pipeline/reports/canary
 #   2. docker compose up -d
 #   3. Prometheus: http://localhost:9090 (Status > Rules, Alerts). Grafana: http://localhost:3000
-#      (admin / admin), dashboard "Distillate: service, canary and drift".
+#      (admin / admin), dashboard "Distillate: service, canary and drift". Pushgateway:
+#      http://localhost:9091
+#
+# On the ops VM, ../ops/monitoring.ops.yaml overrides this file (startup.sh): Prometheus loads
+# prometheus/prometheus.ops.yml (the Pushgateway, no mock), Prometheus and the Pushgateway listen
+# on the VM only, and the Pushgateway joins the distillate-ops network, where Airflow's tasks
+# reach it at http://pushgateway:9091.
 
 services:
   prometheus:
     image: prom/prometheus:v2.55.1
     ports: ["9090:9090"]
+    depends_on: [pushgateway]
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./prometheus/alert_rules.yml:/etc/prometheus/alert_rules.yml:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"   # the mock runs on the host
+
+  pushgateway:
+    image: prom/pushgateway:v1.10.0
+    ports: ["9091:9091"]
+    # Pushed metrics are kept in memory and saved to the volume every minute, so the last canary
+    # and drift results survive a restart (the ops VM is off by default). The image's
+    # /pushgateway folder is owned by its user (nobody), and a new named volume takes that owner.
+    command: ["--persistence.file=/pushgateway/metrics.db", "--persistence.interval=1m"]
+    volumes:
+      - pushgateway-data:/pushgateway
 
   grafana:
     image: grafana/grafana:11.3.0
@@ -25,3 +43,6 @@ services:
       - ./grafana/provisioning/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
       - ./grafana/provisioning/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  pushgateway-data:

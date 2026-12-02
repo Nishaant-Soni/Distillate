@@ -99,6 +99,12 @@ drift:
   psi_alert: 0.25                   # 0.25 or more alert
   psi_epsilon: 0.0001               # floor for empty bins, so PSI stays finite
 
+monitoring:
+  # scripts/metrics_push.py: where the canary and drift_ingest_dag push their metrics after each
+  # run. The PUSHGATEWAY_URL env var wins (startup.sh sets http://pushgateway:9091 on the ops
+  # VM); null here means nothing is pushed (local runs, tests). Locally: http://127.0.0.1:9091.
+  pushgateway_url: null
+
 canary:
   # scripts/canary.py: replay the labeled canary sets against a serving-API URL (v4 2.4).
   service_url: https://distillate-api-x26zqukapq-ue.a.run.app   # or --url, or the CANARY_URL env var
