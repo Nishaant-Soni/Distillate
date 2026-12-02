@@ -12,14 +12,16 @@ Each run of drift_ingest_dag handles the next batch of data/processed/civil/drif
 4. evaluate: attach the gold labels to the previous batch's predictions (the "delayed" labels)
    and export its AUC and F1 per label;
 5. overrides: merge the moderation queue's overrides (a stub until the GCS feedback log exists);
-6. finish: write the batch record and move the stream on; then the canary replay
-   (scripts/canary.py, metrics added to the batch record), and check_thresholds, which
+6. finish: write the batch record, move the stream on, and push the batch's drift metrics to the
+   Pushgateway (job distillate_drift); then the canary replay (scripts/canary.py, metrics added
+   to the batch record and pushed as job distillate_canary), and check_thresholds, which
    decides whether to start retrain_dag.
 
 Scoring goes to drift_ingest.service_url (the live endpoint, through HttpService: requests in
 parallel over reused connections, with retries and a /health check first), or to MockService
 (deterministic scores in the section 2.4 format) when it is unset, as in the tests. The canary
-replay uses the same client.
+replay uses the same client. Pushes happen only when a Pushgateway is configured
+(PUSHGATEWAY_URL); a failed push is logged and never fails the batch.
 
 drift_ingest.scenario (off by default) can disguise part of chosen batches for the closed-loop
 demo, in memory only, with Phase 1's substitution trick (see scenario_batch).
@@ -46,7 +48,7 @@ import pandas as pd
 import requests
 from sklearn.metrics import f1_score, roc_auc_score
 
-from scripts import drift
+from scripts import drift, metrics_push
 from scripts.columns import LABELS
 from scripts.errors import DriftBatchError
 from scripts.obfuscate import substitute
@@ -74,6 +76,23 @@ def load_state(dcfg: dict[str, Any]) -> dict[str, Any]:
 
 def save_state(dcfg: dict[str, Any], state: dict[str, Any]) -> None:
     atomic_write(resolve(dcfg["state_file"]), json.dumps(state, indent=2, default=str))
+
+
+# ---------------------------------------------------------------- monitoring pushes
+
+
+def _push(cfg: dict[str, Any], job: str, text: str) -> bool:
+    """Push metrics to the Pushgateway when one is configured; whether anything was pushed.
+
+    A failing Pushgateway is logged as a warning and never fails the task, so monitoring can't
+    block the loop. Each push replaces the job's previous metrics (a PUT).
+    """
+    try:
+        return metrics_push.push_if_configured(cfg, job, text)
+    except metrics_push.PushError as exc:
+        logger.warning("Push of %s to the Pushgateway failed (the batch carries on): %s",
+                       job, exc)
+        return False
 
 
 # ---------------------------------------------------------------- the service (v4 section 2.4)
@@ -460,7 +479,11 @@ def step_overrides(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def step_finish(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Write the batch record and move the stream on to the next batch."""
+    """Write the batch record, move the stream on, and push the batch's drift metrics.
+
+    One push per batch (job distillate_drift), after evaluate, with everything in one call:
+    the Pushgateway's PUT replaces the job's metrics, so a second push would drop the first.
+    """
     dcfg = cfg["drift_ingest"]
     state, k = _current(dcfg)
     work = _load_work(dcfg, k)
@@ -469,8 +492,12 @@ def step_finish(cfg: dict[str, Any]) -> dict[str, Any]:
     state["next_batch"] = k + 1
     state.pop("current", None)
     save_state(dcfg, state)
+    pushed = _push(cfg, "distillate_drift", drift.prometheus_text(
+        work.get("drift"), work.get("flag_rate_drift"),
+        delayed_mean_auc=_mean_auc(work.get("previous_batch_metrics")), batch=k,
+    ))
     logger.info("Drift batch %d done: flag rate %.3f", k, work.get("flag_rate", float("nan")))
-    return {"batch": k, "flag_rate": work.get("flag_rate")}
+    return {"batch": k, "flag_rate": work.get("flag_rate"), "pushed": pushed}
 
 
 # ---------------------------------------------------------------- canary (after each batch)
@@ -483,9 +510,10 @@ def step_canary(cfg: dict[str, Any]) -> dict[str, Any]:
     same client the batch was scored by: HttpService for drift_ingest.service_url (reused
     connections and retries, after a /health check), or the mock when that is unset. The URL is
     still passed, so the canary report records it. The canary's metrics (no comment text) are
-    added to the batch record under "canary". drift_ingest.canary_every_run switches it off;
-    drift_ingest.canary_max_rows caps each set without changing canary.max_rows (a capped run
-    measures a subset, so it isn't comparable with a full-set reference AUC).
+    added to the batch record under "canary", and canary.prom is pushed as-is as job
+    distillate_canary. drift_ingest.canary_every_run switches it off; drift_ingest.canary_max_rows
+    caps each set without changing canary.max_rows (a capped run measures a subset, so it isn't
+    comparable with a full-set reference AUC).
     """
     from scripts import canary  # imported here, so a missing canary config can't break drift
 
@@ -503,8 +531,8 @@ def step_canary(cfg: dict[str, Any]) -> dict[str, Any]:
     service.health()  # a down service fails here, before any canary comment is sent
     canary.run(run_cfg, url=dcfg.get("service_url"), predict=service.predict)
 
-    report_path = resolve(cfg["canary"]["output_dir"]) / "canary_report.json"
-    report = json.loads(report_path.read_text(encoding="utf-8"))
+    out_dir = resolve(cfg["canary"]["output_dir"])
+    report = json.loads((out_dir / "canary_report.json").read_text(encoding="utf-8"))
     result = {"batch": k, "status": "ok", "sets": report.get("sets", {})}
 
     record = state["batches"].setdefault(str(k), {"batch": k})
@@ -512,8 +540,11 @@ def step_canary(cfg: dict[str, Any]) -> dict[str, Any]:
     save_state(dcfg, state)
     atomic_write(_reports(dcfg) / f"batch_{k:02d}.json",
                  json.dumps(record, indent=2, default=str))
+    prom = out_dir / "canary.prom"
+    pushed = prom.exists() and _push(cfg, "distillate_canary",
+                                     prom.read_text(encoding="utf-8"))
     logger.info("Canary after batch %d: %s", k, ", ".join(result["sets"]))
-    return {"batch": k, "status": "ok", "sets": list(result["sets"])}
+    return {"batch": k, "status": "ok", "sets": list(result["sets"]), "pushed": pushed}
 
 
 # ---------------------------------------------------------------- retraining trigger
