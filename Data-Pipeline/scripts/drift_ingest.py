@@ -18,7 +18,8 @@ Each run of drift_ingest_dag handles the next batch of data/processed/civil/drif
 
 Scoring goes to drift_ingest.service_url (the live endpoint, through HttpService: requests in
 parallel over reused connections, with retries and a /health check first), or to MockService
-(deterministic scores in the section 2.4 format) when it is unset, as in the tests.
+(deterministic scores in the section 2.4 format) when it is unset, as in the tests. The canary
+replay uses the same client.
 
 drift_ingest.scenario (off by default) can disguise part of chosen batches for the closed-loop
 demo, in memory only, with Phase 1's substitution trick (see scenario_batch).
@@ -478,11 +479,13 @@ def step_finish(cfg: dict[str, Any]) -> dict[str, Any]:
 def step_canary(cfg: dict[str, Any]) -> dict[str, Any]:
     """Replay the labeled canary sets through the service, after the batch just finished.
 
-    Runs scripts/canary.py (its report and Prometheus file go to canary.output_dir) against the
-    same service the batch was scored by: drift_ingest.service_url, or the mock when that is
-    unset. The canary's metrics (no comment text) are added to the batch record under "canary".
-    drift_ingest.canary_every_run switches it off; drift_ingest.canary_max_rows caps each set
-    (for the demo schedule) without changing canary.max_rows.
+    Runs scripts/canary.py (its report and Prometheus file go to canary.output_dir) with the
+    same client the batch was scored by: HttpService for drift_ingest.service_url (reused
+    connections and retries, after a /health check), or the mock when that is unset. The URL is
+    still passed, so the canary report records it. The canary's metrics (no comment text) are
+    added to the batch record under "canary". drift_ingest.canary_every_run switches it off;
+    drift_ingest.canary_max_rows caps each set without changing canary.max_rows (a capped run
+    measures a subset, so it isn't comparable with a full-set reference AUC).
     """
     from scripts import canary  # imported here, so a missing canary config can't break drift
 
@@ -496,10 +499,9 @@ def step_canary(cfg: dict[str, Any]) -> dict[str, Any]:
     run_cfg = cfg
     if dcfg.get("canary_max_rows"):
         run_cfg = {**cfg, "canary": {**cfg["canary"], "max_rows": dcfg["canary_max_rows"]}}
-    if dcfg.get("service_url"):
-        canary.run(run_cfg, url=dcfg["service_url"])
-    else:
-        canary.run(run_cfg, predict=get_service(dcfg).predict)
+    service = get_service(dcfg)
+    service.health()  # a down service fails here, before any canary comment is sent
+    canary.run(run_cfg, url=dcfg.get("service_url"), predict=service.predict)
 
     report_path = resolve(cfg["canary"]["output_dir"]) / "canary_report.json"
     report = json.loads(report_path.read_text(encoding="utf-8"))
@@ -618,8 +620,15 @@ def step_check(cfg: dict[str, Any]) -> dict[str, Any] | bool:
     """For the DAG's short-circuit task: the decision when retrain_dag should start, else False.
 
     ShortCircuitOperator only checks that the value is truthy, and pushes it to XCom, so
-    trigger_retrain can pass the reasons and the batch on to retrain_dag.
+    trigger_retrain can pass the reasons and the batch on to retrain_dag. While a batch is still
+    in progress (an earlier step such as score_batch or finish_batch failed, so step_finish
+    hasn't cleared "current"), nothing new is decided.
     """
+    state = load_state(cfg["drift_ingest"])
+    if state.get("current") is not None:
+        logger.warning("Batch %s is still in progress (an earlier step failed): no threshold "
+                       "check this run", state["current"])
+        return False
     decision = check_thresholds(cfg)
     return decision if decision["trigger"] else False
 

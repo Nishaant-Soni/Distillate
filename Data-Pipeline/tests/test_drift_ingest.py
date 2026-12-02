@@ -500,3 +500,33 @@ def test_canary_records_hold_no_comment_text(tmp_path):
     di.step_canary(cfg)
     record = (tmp_path / "reports" / "batch_00.json").read_text()
     assert "made-up comment" not in record  # metrics only
+
+
+def test_canary_on_a_live_url_uses_the_drift_client(tmp_path, monkeypatch):
+    cfg = setup(tmp_path)
+    di.run(cfg)  # batch 0, on the mock
+    sessions = []
+
+    def post(self, url, json, timeout):
+        sessions.append(id(self))
+        return FakeResponse(a_response())
+
+    monkeypatch.setattr(di.requests.Session, "post", post)
+    monkeypatch.setattr(di.requests, "get",
+                        lambda url, timeout: FakeResponse({"status": "ok", "model_version": "m"}))
+    cfg["drift_ingest"]["service_url"] = "http://example.invalid"
+    di.step_canary(cfg)
+    assert len(sessions) == 16  # every canary comment went through HttpService's sessions
+    report = json.loads((tmp_path / "canary_reports" / "canary_report.json").read_text())
+    assert report["service_url"] == "http://example.invalid"  # and the URL is still recorded
+
+
+def test_step_check_waits_while_a_batch_is_in_progress(tmp_path):
+    cfg = setup(tmp_path)
+    write_state(cfg, 3, {2: drifted(0.40)})
+    path = Path(cfg["drift_ingest"]["state_file"])
+    state = json.loads(path.read_text())
+    state["current"] = 3  # batch 3 released, but an earlier step failed
+    path.write_text(json.dumps(state))
+    assert di.step_check(cfg) is False
+    assert "threshold_checks" not in json.loads(path.read_text())  # nothing new decided
