@@ -12,17 +12,20 @@ Each run of drift_ingest_dag handles the next batch of data/processed/civil/drif
 4. evaluate: attach the gold labels to the previous batch's predictions (the "delayed" labels)
    and export its AUC and F1 per label;
 5. overrides: merge the moderation queue's overrides (a stub until the GCS feedback log exists);
-6. finish: write the batch record and move the stream on; then check_thresholds decides
-   whether to start retrain_dag.
+6. finish: write the batch record and move the stream on; then the canary replay
+   (scripts/canary.py, metrics added to the batch record), and check_thresholds, which
+   decides whether to start retrain_dag.
 
 Scoring goes to drift_ingest.service_url (the live endpoint, through HttpService: requests in
 parallel over reused connections, with retries and a /health check first), or to MockService
-(deterministic scores in the section 2.4 format) when it is unset, as in the tests.
+(deterministic scores in the section 2.4 format) when it is unset, as in the tests. The canary
+replay uses the same client.
 
 drift_ingest.scenario (off by default) can disguise part of chosen batches for the closed-loop
 demo, in memory only, with Phase 1's substitution trick (see scenario_batch).
 
-Run one batch on its own: python -m scripts.drift_ingest
+Run one batch on its own (drift only; the canary runs in the DAG, or with
+python -m scripts.canary): python -m scripts.drift_ingest
 """
 
 from __future__ import annotations
@@ -470,6 +473,49 @@ def step_finish(cfg: dict[str, Any]) -> dict[str, Any]:
     return {"batch": k, "flag_rate": work.get("flag_rate")}
 
 
+# ---------------------------------------------------------------- canary (after each batch)
+
+
+def step_canary(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Replay the labeled canary sets through the service, after the batch just finished.
+
+    Runs scripts/canary.py (its report and Prometheus file go to canary.output_dir) with the
+    same client the batch was scored by: HttpService for drift_ingest.service_url (reused
+    connections and retries, after a /health check), or the mock when that is unset. The URL is
+    still passed, so the canary report records it. The canary's metrics (no comment text) are
+    added to the batch record under "canary". drift_ingest.canary_every_run switches it off;
+    drift_ingest.canary_max_rows caps each set without changing canary.max_rows (a capped run
+    measures a subset, so it isn't comparable with a full-set reference AUC).
+    """
+    from scripts import canary  # imported here, so a missing canary config can't break drift
+
+    dcfg = cfg["drift_ingest"]
+    state = load_state(dcfg)
+    k = state["next_batch"] - 1
+    if not dcfg.get("canary_every_run", True):
+        logger.info("Canary skipped for batch %d (drift_ingest.canary_every_run is false)", k)
+        return {"batch": k, "status": "skipped"}
+
+    run_cfg = cfg
+    if dcfg.get("canary_max_rows"):
+        run_cfg = {**cfg, "canary": {**cfg["canary"], "max_rows": dcfg["canary_max_rows"]}}
+    service = get_service(dcfg)
+    service.health()  # a down service fails here, before any canary comment is sent
+    canary.run(run_cfg, url=dcfg.get("service_url"), predict=service.predict)
+
+    report_path = resolve(cfg["canary"]["output_dir"]) / "canary_report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    result = {"batch": k, "status": "ok", "sets": report.get("sets", {})}
+
+    record = state["batches"].setdefault(str(k), {"batch": k})
+    record["canary"] = result
+    save_state(dcfg, state)
+    atomic_write(_reports(dcfg) / f"batch_{k:02d}.json",
+                 json.dumps(record, indent=2, default=str))
+    logger.info("Canary after batch %d: %s", k, ", ".join(result["sets"]))
+    return {"batch": k, "status": "ok", "sets": list(result["sets"])}
+
+
 # ---------------------------------------------------------------- retraining trigger
 
 
@@ -574,14 +620,21 @@ def step_check(cfg: dict[str, Any]) -> dict[str, Any] | bool:
     """For the DAG's short-circuit task: the decision when retrain_dag should start, else False.
 
     ShortCircuitOperator only checks that the value is truthy, and pushes it to XCom, so
-    trigger_retrain can pass the reasons and the batch on to retrain_dag.
+    trigger_retrain can pass the reasons and the batch on to retrain_dag. While a batch is still
+    in progress (an earlier step such as score_batch or finish_batch failed, so step_finish
+    hasn't cleared "current"), nothing new is decided.
     """
+    state = load_state(cfg["drift_ingest"])
+    if state.get("current") is not None:
+        logger.warning("Batch %s is still in progress (an earlier step failed): no threshold "
+                       "check this run", state["current"])
+        return False
     decision = check_thresholds(cfg)
     return decision if decision["trigger"] else False
 
 
 def run(cfg: dict[str, Any]) -> dict[str, Any]:
-    """Handle the next batch, all steps in order. Returns the run summary."""
+    """Handle the next batch, all steps in order (no canary). Returns the run summary."""
     summary: dict[str, Any] = {"task": "drift_ingest", "dropped": {}}
     with timed(summary):
         if not step_release(cfg):
