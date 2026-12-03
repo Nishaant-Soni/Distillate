@@ -9,8 +9,11 @@ The rules are in two files:
 - `prometheus/alert_rules.yml`, **active**: Prometheus loads it. Every rule uses only metrics
   that exist today (the service's section 2.4 metrics and `scripts/canary.py`'s).
 - `prometheus/alert_rules_planned.yml`, **planned**: not loaded yet. Each rule waits on a metric
-  nothing emits yet, or on a measurement not taken yet (the int8 package's latency). Move a rule
-  into the active file once what it needs exists.
+  nothing emits yet, or on a continuous canary schedule. Move a rule into the active file once
+  what it needs exists.
+- `grafana/alerting/rules.yml`, **what actually notifies**: Grafana's alert rules, generated from
+  the active file by `grafana_rules.py`, plus the latency alert on Cloud Run's own metric. They
+  send to Slack (contact point in `grafana/alerting/contact_points.yml`), on the ops VM only.
 
 Alerts are for people (work plan v5, 6.1): the automatic retraining trigger is the
 `check_thresholds` task in `drift_ingest_dag`, which checks its own limits after each batch and
@@ -32,7 +35,7 @@ planned, and none of them starts anything.
 | `DistillateCanaryStale` | Last canary run over 2 hours ago | warning | planned (continuous canary schedule) |
 | `DistillateCanaryMissing` | No canary series at all for 2 hours | warning | planned (continuous canary schedule) |
 | `DistillateCanaryErrors` | The last canary run had failed calls | warning | active |
-| `DistillateLatencyP95High` | p95 latency above 50 ms for 10 min | warning | planned (int8 package) |
+| `DistillateLatencyP95High` | Cloud Run's p95 latency for `distillate-api` above 500 ms for 10 min | warning | active (Grafana, Cloud Monitoring) |
 | `DistillateCanaryAUCDropVsPromoted` | Canary mean AUC more than 0.02 below the promoted model's, for 3 runs | critical | planned, **retrain** |
 | `DistillateInputDriftWarning` | PSI at or above 0.1 against the start of the Civil stream | warning | planned |
 | `DistillateInputDriftAlert` | PSI at or above 0.25 against the start of the Civil stream | critical | planned, **retrain** |
@@ -61,12 +64,16 @@ is 0, which would otherwise read as "flag rate halved" and fire every quiet nigh
 with a promtool test: 6 hours of traffic then 3 hours idle fired with ratio 0.00; now covered by
 `alert_rules_test.yml`).
 
-**p95 latency: 50 ms, for 10 minutes (planned).** The 50 ms budget is v4 section 6's target for
-the **int8** package (README 3.3, model card section 4). The fp32 model's measured CPU p95 is
-144 ms, so against fp32 this alert would fire constantly; it becomes active once the int8
-package's p95 is measured, with the threshold set from that measurement if it differs. The latency
-histogram has buckets at 0.15 and 0.2 s, so a p95 near 144 ms resolves correctly (with only 0.1 and
-0.25, it interpolated to about 242 ms).
+**p95 latency: 500 ms, for 10 minutes, on Cloud Run's own metric.** v5 moves the latency rule to
+Cloud Run's `request_latencies` metric (Cloud Monitoring), so it is a Grafana rule, not a
+Prometheus one: p95 over 5-minute windows for `distillate-api`, in Grafana's Builder query format
+(the PromQL query type has a reported bug in Grafana alert rules). The threshold follows what is
+deployed, not the goal: v5's 50 ms budget is for the int8 package, which isn't built, and the
+deployed fp32 model's p95 is about 360 ms on Cloud Run (spot check). 500 ms catches a real
+slowdown without firing on normal traffic; it should be revisited with the serving decision and
+the load test. With no traffic, Cloud Run scales to zero and the query has no data, which is
+healthy, so `noDataState` is OK. The mock's latency histogram still has buckets at 0.15 and 0.2 s,
+so local p95s near 144 ms resolve correctly.
 
 ## Canary (`scripts/canary.py`)
 
@@ -181,12 +188,20 @@ Prometheus keeps the pushed `job` label through `honor_labels`.
 - **The canary's own metrics target: done.** The canary and the drift checks push to a
   Pushgateway in the monitoring stack (`scripts/metrics_push.py`), with persistence, so the
   series no longer depend on the service being up and survive the ops VM's restarts.
-- Measure the int8 package's p95 and activate `DistillateLatencyP95High` against it.
+- Revisit `DistillateLatencyP95High`'s 500 ms threshold with the serving decision (int8 or
+  MiniLM) and the load test.
 - Record `distillate_canary_reference_mean_auc` at promotion and activate
   `DistillateCanaryAUCDropVsPromoted`; switch it to a positives-weighted mean or toxicity AUC
   (see "Rare labels").
 - Build the `civil_start` drift reference, export `distillate_drift_psi` and
   `distillate_delayed_label_mean_auc` from `drift_ingest_dag`, and activate the drift rules.
-- Send the alerts to Slack (v5: "All alerts go to Slack"): Prometheus here has no Alertmanager,
-  so its rules fire but notify no one. Grafana's alert rules, with a Slack contact point, are the
-  delivery path, including the latency alert on Cloud Run's own latency metric.
+- **Alerts to Slack: done for the Prometheus-based rules.** Prometheus here has no Alertmanager,
+  so Grafana does the notifying: `grafana_rules.py` turns every active rule into a Grafana alert
+  rule on the Prometheus data source (`grafana/alerting/rules.yml`, kept in sync by a test), and
+  `grafana/alerting/contact_points.yml` sends every alert to Slack, with the webhook from Secret
+  Manager. Loaded on the ops VM only. Verified locally: a pushed canary error made
+  `DistillateCanaryErrors` fire, and Grafana posted it to the configured webhook. Grafana's alerts
+  only run while the ops VM is on, which is off by default to save credits.
+- **The latency alert on Cloud Run's own latency metric: done** (Grafana rule on the Cloud
+  Monitoring data source, 500 ms). Its query is checked locally for format only; it returns real
+  data only on the ops VM, where Grafana can sign in to Cloud Monitoring.
