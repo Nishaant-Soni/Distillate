@@ -17,6 +17,7 @@ from scripts.errors import DriftBatchError
 def no_slack(monkeypatch):
     monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
     monkeypatch.delenv("CANARY_URL", raising=False)
+    monkeypatch.delenv("PUSHGATEWAY_URL", raising=False)
 
 
 def write_state(cfg, next_batch, records, last_trigger=None, last_trigger_at=None):
@@ -530,3 +531,63 @@ def test_step_check_waits_while_a_batch_is_in_progress(tmp_path):
     path.write_text(json.dumps(state))
     assert di.step_check(cfg) is False
     assert "threshold_checks" not in json.loads(path.read_text())  # nothing new decided
+
+
+# ---------------------------------------------------------------- Pushgateway pushes
+
+
+@pytest.fixture
+def pushes(monkeypatch):
+    """Record every push instead of sending it, with a Pushgateway configured."""
+    monkeypatch.setenv("PUSHGATEWAY_URL", "http://pushgateway.invalid:9091")
+    sent = []
+
+    def fake_push(url, job, text, timeout_s=10.0):
+        sent.append({"url": url, "job": job, "text": text})
+
+    monkeypatch.setattr(di.metrics_push, "push", fake_push)
+    return sent
+
+
+def test_nothing_is_pushed_without_a_pushgateway(tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.setattr(di.metrics_push, "push", lambda *args, **kwargs: sent.append(args))
+    cfg = setup(tmp_path)
+    assert di.run(cfg)["pushed"] is False
+    di.step_canary(cfg)
+    assert sent == []
+
+
+def test_drift_is_pushed_once_per_batch_with_all_its_metrics(tmp_path, pushes):
+    cfg = setup(tmp_path)
+    di.run(cfg)  # batch 0: no previous batch, so no delayed-label AUC yet
+    di.run(cfg)  # batch 1: batch 0's delayed labels have arrived
+    drift_pushes = [p for p in pushes if p["job"] == "distillate_drift"]
+    assert len(drift_pushes) == 2  # one per batch: a second push would replace the first
+    assert "distillate_drift_psi" in drift_pushes[0]["text"]
+    assert "distillate_delayed_label_mean_auc" in drift_pushes[1]["text"]
+    assert "made-up comment" not in drift_pushes[1]["text"]  # metrics only
+
+
+def test_canary_prom_is_pushed_after_the_canary_runs(tmp_path, pushes):
+    cfg = setup(tmp_path)
+    di.run(cfg)
+    assert di.step_canary(cfg)["pushed"] is True
+    canary_pushes = [p for p in pushes if p["job"] == "distillate_canary"]
+    prom = (tmp_path / "canary_reports" / "canary.prom").read_text()
+    assert len(canary_pushes) == 1 and canary_pushes[0]["text"] == prom  # the file, as-is
+
+
+def test_a_failing_pushgateway_does_not_fail_the_batch(tmp_path, monkeypatch):
+    monkeypatch.setenv("PUSHGATEWAY_URL", "http://pushgateway.invalid:9091")
+
+    def down(url, job, text, timeout_s=10.0):
+        raise di.metrics_push.PushError("unreachable")
+
+    monkeypatch.setattr(di.metrics_push, "push", down)
+    cfg = setup(tmp_path)
+    summary = di.run(cfg)  # no exception: the push failure is only logged
+    assert summary["batch"] == 0 and summary["pushed"] is False
+    state = json.loads((tmp_path / "reports" / "state.json").read_text())
+    assert state["next_batch"] == 1  # the stream still moved on
+    assert di.step_canary(cfg)["status"] == "ok"
