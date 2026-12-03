@@ -22,11 +22,17 @@ $value is a text summary, not the number). {{ $labels.x }} works as it is.
 
 Only the active rules: the planned file waits on metrics nothing pushes yet.
 
-One rule isn't on Prometheus: the latency alert, on Cloud Run's own request_latencies metric
-through the Google Cloud Monitoring data source (v5 "Sai: Monitoring": "move the latency rule to
-Cloud Run's latency metric"). It is defined here (latency_rule), in the Builder query format
-(timeSeriesList), not PromQL: Grafana's Cloud Monitoring plugin has a reported bug where promQL
-queries in alert rules arrive without their query block and fail on every evaluation.
+Two rules aren't on Prometheus. They read Cloud Run's own metrics for distillate-api through the
+Google Cloud Monitoring data source, since /metrics is off on Cloud Run:
+    DistillateLatencyP95High    p95 of request_latencies (v5 "Sai: Monitoring": "move the latency
+                                rule to Cloud Run's latency metric"), latency_rule
+    DistillateCloudRunErrorRate share of requests answered 5xx (request_count), error_rate_rule.
+                                The Prometheus error and down rules read the mock's metrics, so on
+                                the ops VM they never have data; this is the live service's one
+                                error alert. A service that is down answers 5xx too
+Both use the Builder query format (timeSeriesList), not PromQL: Grafana's Cloud Monitoring plugin
+has a reported bug where promQL queries in alert rules arrive without their query block and fail
+on every evaluation. Both treat no data (no traffic, Cloud Run at zero instances) as healthy.
 """
 
 from __future__ import annotations
@@ -45,10 +51,22 @@ PROMETHEUS_UID = "prometheus"      # grafana/provisioning/datasources.yml
 CLOUD_MONITORING_UID = "cloud-monitoring"
 PROJECT = "distillate-mlops"
 SERVICE = "distillate-api"
-# p95 over 5-minute windows above this, for 10 minutes. The 50 ms budget in v5 is for the int8
-# package, which isn't built; the deployed fp32 model's p95 is about 360 ms (spot check), so 500 ms
-# catches a real slowdown without firing on normal traffic. Revisit with the serving decision.
+# p95 over 5-minute windows above this in at least LATENCY_MIN_WINDOWS windows of the last 15
+# minutes (every window with traffic above it), then for 5 more minutes. The 50 ms budget in v5 is
+# for the int8 package, which isn't built; the deployed fp32 model's p95 is about 360 ms (spot
+# check). One window alone can't fire it: a drift batch (2,013 requests in about a minute) had a
+# 5-minute p95 of 601 ms on Dec 2, and the windows around it had no traffic. Revisit the threshold
+# with the serving decision and the load test.
 LATENCY_THRESHOLD_MS = 500
+LATENCY_MIN_WINDOWS = 2
+# More than this share of requests answered 5xx in the latest 5-minute window, with at least
+# ERROR_MIN_REQUESTS requests in it, for 5 minutes. The same 5% as DistillateErrorRateCritical; the
+# minimum keeps one failed request in a quiet window (1 of 3) from reading as 33%.
+ERROR_RATE = 0.05
+ERROR_MIN_REQUESTS = 20
+# Cloud Run's built-in metrics for distillate-api, as the dashboard's service panels filter them.
+SERVICE_FILTER = ["resource.type", "=", "cloud_run_revision",
+                  "AND", "resource.label.service_name", "=", SERVICE]
 FOLDER = "Distillate alerts"
 INTERVAL = "1m"                    # evaluation interval; every rule's "for" is a multiple of it
 HEADER = """\
@@ -101,59 +119,107 @@ def grafana_rule(rule: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+EXPR = {"type": "__expr__", "uid": "__expr__"}
+
+
+def _cloud_run_query(ref: str, metric: str, reducer: str, seconds: int,
+                     extra_filters: list[str] | None = None) -> dict[str, Any]:
+    """A Builder-format query on one of distillate-api's Cloud Run metrics, in 5-minute windows."""
+    return {
+        "refId": ref,
+        "relativeTimeRange": {"from": seconds, "to": 0},
+        "datasourceUid": CLOUD_MONITORING_UID,
+        "model": {
+            "refId": ref,
+            "queryType": "timeSeriesList",
+            "timeSeriesList": {
+                "projectName": PROJECT,
+                "filters": ["metric.type", "=", f"run.googleapis.com/{metric}", "AND",
+                            *SERVICE_FILTER, *(["AND", *extra_filters] if extra_filters else [])],
+                "crossSeriesReducer": reducer,
+                "perSeriesAligner": "ALIGN_DELTA",
+                "alignmentPeriod": "+300s",
+                "groupBys": [],
+                "view": "FULL",
+            },
+        },
+    }
+
+
+def _reduce(ref: str, of: str, reducer: str) -> dict[str, Any]:
+    """One number per series from query ``of`` (empty windows dropped)."""
+    return {"refId": ref, "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": "__expr__",
+            "model": {"refId": ref, "type": "reduce", "reducer": reducer, "expression": of,
+                      "settings": {"mode": "dropNN"}, "datasource": EXPR}}
+
+
+def _math(ref: str, expression: str) -> dict[str, Any]:
+    """The firing condition: nonzero fires."""
+    return {"refId": ref, "relativeTimeRange": {"from": 0, "to": 0}, "datasourceUid": "__expr__",
+            "model": {"refId": ref, "type": "math", "expression": expression, "datasource": EXPR}}
+
+
 def latency_rule() -> dict[str, Any]:
-    """p95 request latency of distillate-api, from Cloud Run's built-in metric."""
+    """p95 request latency of distillate-api, from Cloud Run's built-in metric.
+
+    A: p95 per 5-minute window over the last 15 minutes. B: the lowest of those windows. N: how
+    many windows had traffic. It fires only when at least LATENCY_MIN_WINDOWS windows had
+    traffic and every one of them was above the threshold, so a single burst can't fire it.
+    """
     return {
         "uid": "distillate-latency-p95-high",
         "title": "DistillateLatencyP95High",
         "condition": "C",
         "data": [
-            {
-                "refId": "A",
-                "relativeTimeRange": {"from": 900, "to": 0},
-                "datasourceUid": CLOUD_MONITORING_UID,
-                "model": {
-                    "refId": "A",
-                    "queryType": "timeSeriesList",
-                    "timeSeriesList": {
-                        "projectName": PROJECT,
-                        "filters": ["metric.type", "=", "run.googleapis.com/request_latencies",
-                                    "AND", "resource.type", "=", "cloud_run_revision",
-                                    "AND", "resource.label.service_name", "=", SERVICE],
-                        "crossSeriesReducer": "REDUCE_PERCENTILE_95",
-                        "perSeriesAligner": "ALIGN_DELTA",
-                        "alignmentPeriod": "+300s",
-                        "groupBys": [],
-                        "view": "FULL",
-                    },
-                },
-            },
-            {
-                "refId": "B",
-                "relativeTimeRange": {"from": 0, "to": 0},
-                "datasourceUid": "__expr__",
-                "model": {"refId": "B", "type": "reduce", "reducer": "last", "expression": "A",
-                          "settings": {"mode": "dropNN"},
-                          "datasource": {"type": "__expr__", "uid": "__expr__"}},
-            },
-            {
-                "refId": "C",
-                "relativeTimeRange": {"from": 0, "to": 0},
-                "datasourceUid": "__expr__",
-                "model": {"refId": "C", "type": "threshold", "expression": "B",
-                          "conditions": [{"evaluator": {"type": "gt",
-                                                        "params": [LATENCY_THRESHOLD_MS]}}],
-                          "datasource": {"type": "__expr__", "uid": "__expr__"}},
-            },
+            _cloud_run_query("A", "request_latencies", "REDUCE_PERCENTILE_95", 900),
+            _reduce("B", "A", "min"),
+            _reduce("N", "A", "count"),
+            _math("C", f"$B > {LATENCY_THRESHOLD_MS} && $N >= {LATENCY_MIN_WINDOWS}"),
         ],
         "noDataState": "OK",          # no traffic (Cloud Run at zero instances) is healthy
         "execErrState": "Error",
-        "for": "10m",
+        "for": "5m",
         "labels": {"severity": "warning"},
         "annotations": {
             "summary": f"p95 latency of {SERVICE} is above {LATENCY_THRESHOLD_MS} ms",
-            "description": "p95 is {{ $values.B.Value | printf \"%.0f\" }} ms over the last 5 "
-                           "minutes (Cloud Run's request_latencies).",
+            "description": "p95 was above " + str(LATENCY_THRESHOLD_MS) + " ms in every 5-minute "
+                           "window with traffic in the last 15 minutes (lowest "
+                           "{{ $values.B.Value | printf \"%.0f\" }} ms, Cloud Run's "
+                           "request_latencies).",
+        },
+        "isPaused": False,
+    }
+
+
+def error_rate_rule() -> dict[str, Any]:
+    """Share of distillate-api's requests answered 5xx, from Cloud Run's request_count.
+
+    E: 5xx requests per 5-minute window; T: all requests. The latest window of each. It fires
+    above ERROR_RATE with at least ERROR_MIN_REQUESTS requests in the window. With no 5xx at all
+    there is no E series, so no data, which is healthy.
+    """
+    return {
+        "uid": "distillate-cloud-run-error-rate",
+        "title": "DistillateCloudRunErrorRate",
+        "condition": "C",
+        "data": [
+            _cloud_run_query("E", "request_count", "REDUCE_SUM", 600,
+                             ["metric.label.response_code_class", "=", "5xx"]),
+            _cloud_run_query("T", "request_count", "REDUCE_SUM", 600),
+            _reduce("EL", "E", "last"),
+            _reduce("TL", "T", "last"),
+            _math("C", f"$EL / $TL > {ERROR_RATE} && $TL >= {ERROR_MIN_REQUESTS}"),
+        ],
+        "noDataState": "OK",
+        "execErrState": "Error",
+        "for": "5m",
+        "labels": {"severity": "critical"},
+        "annotations": {
+            "summary": f"More than {ERROR_RATE:.0%} of requests to {SERVICE} are failing (5xx)",
+            "description": "{{ $values.EL.Value | printf \"%.0f\" }} of "
+                           "{{ $values.TL.Value | printf \"%.0f\" }} requests in the latest "
+                           "5-minute window answered 5xx (Cloud Run's request_count); consider "
+                           "rolling back (Deployment/README.md 4.1).",
         },
         "isPaused": False,
     }
@@ -167,7 +233,7 @@ def build(source: Path = SOURCE) -> dict[str, Any]:
                     "rules": [grafana_rule(rule) for rule in group["rules"]]}
                    for group in groups] + [
             {"orgId": 1, "name": "distillate-cloud-run", "folder": FOLDER, "interval": INTERVAL,
-             "rules": [latency_rule()]}],
+             "rules": [latency_rule(), error_rate_rule()]}],
     }
 
 

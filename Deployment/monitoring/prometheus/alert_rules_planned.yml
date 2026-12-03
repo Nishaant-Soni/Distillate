@@ -10,9 +10,14 @@
 #                                    every 5 min on demo, weekly on the real schedule), and the ops
 #                                    VM is off by default, so 2-hour freshness windows would fire
 #                                    almost all the time, and on every VM start (#81 review)
-#   distillate-drift group           distillate_drift_psi{feature, reference} and
-#                                    distillate_delayed_label_mean_auc from drift_ingest_dag, plus a
-#                                    civil_start reference that drift.py (#45) doesn't build yet
+#   DistillateInputDriftWarning, DistillateInputDriftAlert, DistillateOutputDrift
+#                                    the civil_start reference, which drift.py (#45) doesn't build
+#                                    yet (drift_ingest_dag pushes wikipedia_train only)
+#   DistillateDelayedLabelAUCDrop    the mean over the last two batches: drift_ingest_dag pushes the
+#                                    previous batch's AUC alone, which moves by up to about 0.04 by
+#                                    chance, against a 0.03 threshold
+#   (DistillateDomainShiftBeyondKnown is active since the drift pushes landed, #85: it reads
+#    wikipedia_train, which is pushed after every batch.)
 #
 # promtool still checks this file (CI), so the rules stay valid while they wait. Move a rule into
 # alert_rules.yml once what it needs exists. Thresholds and reasoning: ../thresholds.md.
@@ -69,16 +74,6 @@ groups:
         annotations:
           summary: "Strong input drift on {{ $labels.feature }}"
           description: "PSI {{ $value | printf \"%.3f\" }} against the start of the stream (alert from 0.25)."
-
-      - alert: DistillateDomainShiftBeyondKnown
-        # Against Wikipedia only alert-level PSI matters: the known Civil shift tops out around
-        # 0.18, so 0.25 means traffic unlike anything measured so far.
-        expr: distillate_drift_psi{reference="wikipedia_train", feature!="flag_rate"} >= 0.25
-        for: 0m
-        labels: {severity: warning}
-        annotations:
-          summary: "{{ $labels.feature }} is further from the training data than ever measured"
-          description: "PSI {{ $value | printf \"%.3f\" }} against Wikipedia train."
 
       - alert: DistillateOutputDrift
         expr: distillate_drift_psi{reference="civil_start", feature="flag_rate"} >= 0.25

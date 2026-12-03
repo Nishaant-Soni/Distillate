@@ -27,7 +27,9 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
       # Grafana alerting (v5: "All alerts go to Slack"): the contact point reads this.
-      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      # Required: with an empty URL the Slack contact point is invalid and Grafana's alerting
+      # provisioning can fail, so stop here with a clear message instead.
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:?slack-webhook-url is empty in Secret Manager}
     volumes:
       # Alert rules and the Slack contact point, on the VM only (locally nothing posts to Slack).
       - ./grafana/alerting:/etc/grafana/provisioning/alerting:ro

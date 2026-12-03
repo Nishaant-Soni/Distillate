@@ -266,6 +266,47 @@ groups:
         the next clean run.'
     isPaused: false
 - orgId: 1
+  name: distillate-drift
+  folder: Distillate alerts
+  interval: 1m
+  rules:
+  - uid: distillate-domain-shift-beyond-known
+    title: DistillateDomainShiftBeyondKnown
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: prometheus
+      model:
+        refId: A
+        expr: distillate_drift_psi{reference="wikipedia_train", feature!="flag_rate"} >= 0.25
+        instant: true
+        range: false
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: math
+        expression: is_number($A)
+        datasource:
+          type: __expr__
+          uid: __expr__
+    noDataState: OK
+    execErrState: Error
+    for: 0m
+    labels:
+      severity: warning
+    annotations:
+      summary: '{{ $labels.feature }} is further from the training data than ever measured'
+      description: 'PSI {{ $values.A.Value | printf "%.3f" }} against Wikipedia train (batch record: drift_ingest_dag;
+        check_thresholds decides the retrain).'
+    isPaused: false
+- orgId: 1
   name: distillate-cloud-run
   folder: Distillate alerts
   interval: 1m
@@ -309,13 +350,26 @@ groups:
       model:
         refId: B
         type: reduce
-        reducer: last
+        reducer: min
         expression: A
         settings:
           mode: dropNN
-        datasource:
+        datasource: &id001
           type: __expr__
           uid: __expr__
+    - refId: N
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: N
+        type: reduce
+        reducer: count
+        expression: A
+        settings:
+          mode: dropNN
+        datasource: *id001
     - refId: C
       relativeTimeRange:
         from: 0
@@ -323,23 +377,125 @@ groups:
       datasourceUid: __expr__
       model:
         refId: C
-        type: threshold
-        expression: B
-        conditions:
-        - evaluator:
-            type: gt
-            params:
-            - 500
-        datasource:
-          type: __expr__
-          uid: __expr__
+        type: math
+        expression: $B > 500 && $N >= 2
+        datasource: *id001
     noDataState: OK
     execErrState: Error
-    for: 10m
+    for: 5m
     labels:
       severity: warning
     annotations:
       summary: p95 latency of distillate-api is above 500 ms
-      description: p95 is {{ $values.B.Value | printf "%.0f" }} ms over the last 5 minutes (Cloud Run's
-        request_latencies).
+      description: p95 was above 500 ms in every 5-minute window with traffic in the last 15 minutes (lowest
+        {{ $values.B.Value | printf "%.0f" }} ms, Cloud Run's request_latencies).
+    isPaused: false
+  - uid: distillate-cloud-run-error-rate
+    title: DistillateCloudRunErrorRate
+    condition: C
+    data:
+    - refId: E
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: cloud-monitoring
+      model:
+        refId: E
+        queryType: timeSeriesList
+        timeSeriesList:
+          projectName: distillate-mlops
+          filters:
+          - metric.type
+          - '='
+          - run.googleapis.com/request_count
+          - AND
+          - resource.type
+          - '='
+          - cloud_run_revision
+          - AND
+          - resource.label.service_name
+          - '='
+          - distillate-api
+          - AND
+          - metric.label.response_code_class
+          - '='
+          - 5xx
+          crossSeriesReducer: REDUCE_SUM
+          perSeriesAligner: ALIGN_DELTA
+          alignmentPeriod: +300s
+          groupBys: []
+          view: FULL
+    - refId: T
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: cloud-monitoring
+      model:
+        refId: T
+        queryType: timeSeriesList
+        timeSeriesList:
+          projectName: distillate-mlops
+          filters:
+          - metric.type
+          - '='
+          - run.googleapis.com/request_count
+          - AND
+          - resource.type
+          - '='
+          - cloud_run_revision
+          - AND
+          - resource.label.service_name
+          - '='
+          - distillate-api
+          crossSeriesReducer: REDUCE_SUM
+          perSeriesAligner: ALIGN_DELTA
+          alignmentPeriod: +300s
+          groupBys: []
+          view: FULL
+    - refId: EL
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: EL
+        type: reduce
+        reducer: last
+        expression: E
+        settings:
+          mode: dropNN
+        datasource: *id001
+    - refId: TL
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: TL
+        type: reduce
+        reducer: last
+        expression: T
+        settings:
+          mode: dropNN
+        datasource: *id001
+    - refId: C
+      relativeTimeRange:
+        from: 0
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: math
+        expression: $EL / $TL > 0.05 && $TL >= 20
+        datasource: *id001
+    noDataState: OK
+    execErrState: Error
+    for: 5m
+    labels:
+      severity: critical
+    annotations:
+      summary: More than 5% of requests to distillate-api are failing (5xx)
+      description: '{{ $values.EL.Value | printf "%.0f" }} of {{ $values.TL.Value | printf "%.0f" }} requests
+        in the latest 5-minute window answered 5xx (Cloud Run''s request_count); consider rolling back
+        (Deployment/README.md 4.1).'
     isPaused: false

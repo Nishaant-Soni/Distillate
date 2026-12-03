@@ -67,7 +67,7 @@ def test_settings_reach_the_app():
     variables = env_vars(rendered())
     assert variables["DISTILLATE_API_URL"]["value"] == ENV["API_URL"]
     assert variables["MLFLOW_TRACKING_URI"]["value"] == ENV["MLFLOW_TRACKING_URI"]
-    assert variables["GRAFANA_URL"]["value"] == ""                # empty: "not yet" on Status
+    assert variables["GRAFANA_URL"]["value"] == ""                # empty: a pointer on Status
     assert container(rendered())["image"] == ENV["IMAGE"]
 
 
