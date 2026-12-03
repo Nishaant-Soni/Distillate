@@ -5,11 +5,11 @@ component has its own README for the details:
 
 | Folder | What it is | Owner |
 |---|---|---|
-| [`serving/`](serving/README.md) | FastAPI service over ONNX Runtime (`/predict`, `/health`, `/metrics`) and its image | Shivam |
+| [`serving/`](serving/README.md) | FastAPI service over ONNX Runtime (`/predict`, `/health`; `/metrics` local only, since Cloud Run's built-in metrics cover the live service) and its image | Shivam |
 | [`deploy/`](deploy/) | `deploy.sh`, `rollback.sh`, `smoke_test.py`: releasing a model version | Ruchita |
 | [`frontend/`](frontend/README.md) | Demo app: Try-it and Status pages | Nishaant |
 | [`monitoring/`](monitoring/) | Drift metrics, canary, dashboards and alert rules | Sai |
-| `dags/` | `drift_ingest_dag`, `check_thresholds`, `retrain_dag` (Airflow on the ops VM) | Praniti, Vaishnavi |
+| [`../Data-Pipeline/dags/`](../Data-Pipeline/dags/) | `drift_ingest_dag`, `check_thresholds`, `retrain_dag` (Airflow on the ops VM) | Praniti, Vaishnavi |
 
 **Live service:** `distillate-api` on Cloud Run (project `distillate-mlops`, region `us-east1`),
 public at `https://distillate-api-x26zqukapq-ue.a.run.app`.
@@ -78,7 +78,7 @@ The MLflow password comes from `MLFLOW_TRACKING_PASSWORD`, or from Secret Manage
 | 1 | Smoke test failed; traffic and `@production` unchanged |
 | 2 | Usage error |
 | 3 | Stopped before any traffic change (registry, package check, build, revision) |
-| 4 | Traffic moved but `@production` didn't; finish with `rollback_model --to <n> --alias production` |
+| 4 | Traffic moved but `@production` didn't; finish with `cd Model-Pipeline && python -m src.pipeline.rollback_model --to <n> --alias production --reason "<why>"` |
 
 ## 3. Verify (Ruchita)
 
@@ -158,12 +158,13 @@ demo and weekly schedules, the obfuscation scenario, and `check_thresholds` with
 
 ### 4.5 Retraining and the closed loop (Vaishnavi)
 
-TODO (Vaishnavi): `retrain_dag` (assemble data, the Vertex training job, register, gate, then
-`repository_dispatch` to `deploy.yml`), and the recorded Dec 2 run: breach → `check_thresholds`
-→ `retrain_dag` → gate → deploy → Slack.
+TODO (Vaishnavi): `retrain_dag` (pull_data → submit_training → gate → promote_check → register
+`@staging` → `repository_dispatch` to `deploy.yml` → notify; a version is registered only if both
+the gate and promote_check pass), and the recorded Dec 2 run: breach → `check_thresholds` →
+`retrain_dag` → gate → promote_check → deploy → Slack.
 
 ## 5. Costs and limits (Shivam)
 
-- The service scales to zero when idle; one instance is kept warm on Expo day.
+- The service scales to zero when idle (`min-instances` 0). Plan: one warm instance on Expo day.
 - TODO (Shivam): load-test results and the chosen `service.yaml` concurrency and max instances;
   latency against the 50 ms target.
