@@ -660,7 +660,9 @@ with a largest score difference of 0.0 from the package's own outputs.
   scores, never the text.
 
 **How a version is deployed** (`Deployment/deploy/deploy.sh`, run by `.github/workflows/deploy.yml`
-by hand, by `model-ci` after the gate registers a version, or on a change to the serving code):
+by hand, by `model-ci` after the gate registers a version, by `retrain_dag` after a retrain passes
+the gate and promote_check (`repository_dispatch`, the closed loop), or on a change to the serving
+code; details in `Deployment/README.md` §2 deploy, §3 verify, §4.1 rollback):
 
 1. Resolve the version in the MLflow registry; it must have passed the gate (section 8) and be
    published to Artifact Registry.
@@ -675,8 +677,9 @@ by hand, by `model-ci` after the gate registers a version, or on a change to the
 Every attempt is recorded in `gs://distillate-mlops-data/deployments/deployments.jsonl`, which
 the demo's Status page reads.
 
-**Rollback** (`Deployment/deploy/rollback.sh --previous` or `--to <n>`): moves traffic back to
-that version's revision first, then `@production` (Phase 2's `rollback_model.py`, which only
+**Rollback** (`Deployment/deploy/rollback.sh --previous` or `--to <n>`): after checking that the
+target passed the gate and was published, moves traffic back to that version's revision first,
+then `@production` (Phase 2's `rollback_model.py`, which only
 accepts versions that passed the gate). The registry rollback was demonstrated in Phase 2
 (section 1). On the live service it hasn't been exercised yet: v1 is the only model revision
 so far.
@@ -724,3 +727,4 @@ finds it better on the held-out drift batch), with the first closed loop planned
 | 2026-11-15 | Section 1: v1 holds `@production`, v2 (`minilm-mixed`) `@staging`; the rollback demonstration (Nishaant) |
 | 2026-11-21 | Section 3: the teacher's serving cost (H3) on one T4, with the 30-minute stability run, and a row in *At a glance* (Nishaant) |
 | 2026-11-24 | Section 13 (serving and deployment): what is live, the service, the deploy and rollback steps, a latency spot check, the demo, what isn't live yet; section 1: v1 serves the fp32 export (no int8 package yet); section 11: Llama Guard 3-1B's licence confirmed, benchmark not run (Nishaant) |
+| 2026-12-03 | Section 13: the `retrain_dag` deploy trigger, the rollback's target check, and a pointer to `Deployment/README.md` (Ruchita's review) (Nishaant) |
