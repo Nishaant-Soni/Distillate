@@ -9,12 +9,14 @@ on:
   pull_request:
     paths:
       - "Deployment/monitoring/**"
+      - "Deployment/ops/*.yaml"
       - "Data-Pipeline/scripts/canary.py"
       - ".github/workflows/monitoring-ci.yml"
   push:
     branches: [main]
     paths:
       - "Deployment/monitoring/**"
+      - "Deployment/ops/*.yaml"
       - "Data-Pipeline/scripts/canary.py"
       - ".github/workflows/monitoring-ci.yml"
 
@@ -57,4 +59,4 @@ jobs:
       - name: Test the alert rules (promtool)
         run: |
           docker run --rm -v "$PWD/prometheus:/p" --entrypoint promtool prom/prometheus:v2.55.1 \
-            test rules /p/alert_rules_test.yml
+            test rules /p/alert_rules_test.yml /p/alert_rules_planned_test.yml

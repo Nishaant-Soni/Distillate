@@ -204,3 +204,49 @@ def test_run_writes_the_baseline_and_a_summary(cfg):
     summary = drift.run(cfg)
     assert summary["rows_in"] == 2000 and summary["vocab_size"] == len(WORDS)
     assert drift._resolve(cfg["drift"]["baseline_file"]).exists()
+
+
+def _samples(text):
+    """{metric line without value: value} for every sample line."""
+    return {line.rsplit(" ", 1)[0]: float(line.rsplit(" ", 1)[1])
+            for line in text.splitlines() if line and not line.startswith("#")}
+
+
+def test_prometheus_text_has_the_names_the_alert_rules_use(cfg):
+    baseline = drift.load_baseline(cfg, build_if_missing=True)
+    result = drift.input_drift(_frame(_comments(500, seed=7)), baseline, cfg)
+    flags = drift.flag_rate_drift(pd.DataFrame({"flag": [True] * 20 + [False] * 80}), 0.1, cfg)
+    text = drift.prometheus_text(result, flags, delayed_mean_auc=0.83, batch=4)
+    samples = _samples(text)
+    for feature in (*drift.INPUT_FEATURES, "flag_rate"):
+        assert f'distillate_drift_psi{{feature="{feature}",reference="wikipedia_train"}}' \
+            in samples
+    assert samples["distillate_delayed_label_mean_auc"] == 0.83
+    assert samples["distillate_drift_batch"] == 4
+    assert "# TYPE distillate_drift_psi gauge" in text and text.endswith("\n")
+
+
+def test_prometheus_text_leaves_out_what_is_unknown(cfg):
+    """No PSI for an empty batch or a missing flag-rate reference: no sample, not a fake 0."""
+    baseline = drift.load_baseline(cfg, build_if_missing=True)
+    empty = drift.input_drift(_frame([]), baseline, cfg)
+    no_reference = drift.flag_rate_drift(pd.DataFrame({"flag": [True, False]}), None, cfg)
+    text = drift.prometheus_text(empty, no_reference)
+    assert _samples(text) == {}
+
+
+def test_prometheus_text_names_the_reference(cfg):
+    baseline = drift.load_baseline(cfg, build_if_missing=True)
+    result = drift.input_drift(_frame(_comments(100, seed=8)), baseline, cfg)
+    text = drift.prometheus_text(result, reference="civil_start")
+    assert 'reference="civil_start"' in text and "wikipedia_train" not in text
+    with pytest.raises(ValueError):
+        drift.prometheus_text(result, reference='x"} 1')
+
+
+def test_prometheus_text_holds_no_comment_text(cfg):
+    baseline = drift.load_baseline(cfg, build_if_missing=True)
+    result = drift.input_drift(_frame(_comments(100, seed=9)), baseline, cfg)
+    sample_lines = [line for line in drift.prometheus_text(result).splitlines()
+                    if line and not line.startswith("#")]  # HELP lines are fixed prose
+    assert sample_lines and not any(word in line for line in sample_lines for word in WORDS)

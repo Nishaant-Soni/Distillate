@@ -150,3 +150,69 @@ def test_prometheus_loads_only_the_active_rules():
     assert config["scrape_configs"][0]["job_name"] == "distillate"
     compose = (HERE / "docker-compose.yml").read_text()
     assert "alert_rules_planned.yml" not in compose
+
+
+# ---------------------------------------------------------------- the Pushgateway and the ops VM
+
+OPS = HERE.parent / "ops"
+
+
+class _ComposeLoader(yaml.SafeLoader):
+    """Reads Compose's !override and !reset tags as the plain values they wrap."""
+
+
+for _tag in ("!override", "!reset"):
+    _ComposeLoader.add_constructor(
+        _tag, lambda loader, node: (loader.construct_sequence(node)
+                                    if isinstance(node, yaml.SequenceNode)
+                                    else loader.construct_mapping(node)
+                                    if isinstance(node, yaml.MappingNode)
+                                    else loader.construct_scalar(node)))
+
+
+def _compose(path):
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=_ComposeLoader)
+
+
+def _pushgateway_job(config):
+    [job] = [j for j in config["scrape_configs"] if j["job_name"] == "pushgateway"]
+    return job
+
+
+def test_both_prometheus_configs_scrape_the_pushgateway_keeping_pushed_job_names():
+    for name in ("prometheus.yml", "prometheus.ops.yml"):
+        job = _pushgateway_job(yaml.safe_load((PROMETHEUS / name).read_text()))
+        assert job["honor_labels"] is True, name   # keeps job=distillate_canary / _drift
+        assert job["static_configs"][0]["targets"] == ["pushgateway:9091"], name
+
+
+def test_the_ops_config_has_no_mock_and_only_the_active_rules():
+    config = yaml.safe_load((PROMETHEUS / "prometheus.ops.yml").read_text())
+    assert config["rule_files"] == ["/etc/prometheus/alert_rules.yml"]
+    assert [j["job_name"] for j in config["scrape_configs"]] == ["pushgateway"]
+
+
+def test_the_pushgateway_is_pinned_and_keeps_its_metrics_across_restarts():
+    gateway = _compose(HERE / "docker-compose.yml")["services"]["pushgateway"]
+    assert re.fullmatch(r"prom/pushgateway:v\d+\.\d+\.\d+", gateway["image"])
+    assert "--persistence.file=/pushgateway/metrics.db" in gateway["command"]
+    assert "pushgateway-data:/pushgateway" in gateway["volumes"]
+
+
+def test_the_ops_vm_wiring_agrees():
+    """Prometheus loads the ops config, the Pushgateway stays on the VM and joins the network
+    Airflow creates, and Airflow's PUSHGATEWAY_URL points at it."""
+    monitoring = _compose(OPS / "monitoring.ops.yaml")
+    airflow = _compose(OPS / "airflow.ops.yaml")
+    services = monitoring["services"]
+    prometheus, gateway = services["prometheus"], services["pushgateway"]
+    ops_config = "./prometheus/prometheus.ops.yml:/etc/prometheus/prometheus.yml:ro"
+    assert ops_config in prometheus["volumes"]
+    assert all(p.startswith("127.0.0.1:") for p in prometheus["ports"] + gateway["ports"])
+
+    assert "distillate-ops" in gateway["networks"]
+    assert monitoring["networks"]["distillate-ops"]["external"] is True
+    assert airflow["networks"]["distillate-ops"]["name"] == "distillate-ops"
+    assert "distillate-ops" in airflow["services"]["airflow-scheduler"]["networks"]
+    startup = (OPS / "startup.sh").read_text(encoding="utf-8")
+    assert "PUSHGATEWAY_URL=http://pushgateway:9091" in startup

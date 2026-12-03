@@ -60,6 +60,8 @@ MLFLOW_TRACKING_URI=$MLFLOW_URI
 MLFLOW_TRACKING_USERNAME=team
 MLFLOW_TRACKING_PASSWORD=$(secret mlflow-password)
 GITHUB_DISPATCH_TOKEN=$(secret github-dispatch-token)
+# The monitoring stack's Pushgateway, on the shared distillate-ops network (airflow.ops.yaml).
+PUSHGATEWAY_URL=http://pushgateway:9091
 EOF
 # Grafana is the one service reachable from outside (port 3000, with a login).
 cat > "$DIR/Deployment/monitoring/.env" <<EOF

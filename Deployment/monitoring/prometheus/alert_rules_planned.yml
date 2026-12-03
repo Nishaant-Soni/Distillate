@@ -6,6 +6,11 @@
 #                                    144 ms, so against fp32 this would fire constantly
 #   DistillateCanaryAUCDropVsPromoted  distillate_canary_reference_mean_auc{set}: the canary mean AUC
 #                                    recorded when a model is promoted (exported with the promotion)
+#   DistillateCanaryStale, DistillateCanaryMissing  a continuous canary schedule on an always-on
+#                                    host. The canary runs only when a drift batch does (by hand,
+#                                    every 5 min on demo, weekly on the real schedule), and the ops
+#                                    VM is off by default, so 2-hour freshness windows would fire
+#                                    almost all the time, and on every VM start (#81 review)
 #   distillate-drift group           distillate_drift_psi{feature, reference} and
 #                                    distillate_delayed_label_mean_auc from drift_ingest_dag, plus a
 #                                    civil_start reference that drift.py (#45) doesn't build yet
@@ -37,6 +42,24 @@ groups:
         annotations:
           summary: "Canary mean AUC is more than 0.02 below the promoted model's on {{ $labels.set }}"
           description: "Down {{ $value | printf \"%.3f\" }} from the value recorded at promotion, for 3 runs."
+
+      - alert: DistillateCanaryStale
+        expr: time() - distillate_canary_last_run_timestamp_seconds > 7200
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "No canary run in over 2 hours"
+          description: "The canary schedule may have stopped; accuracy is unmonitored."
+
+      - alert: DistillateCanaryMissing
+        # The stale rule needs the series to exist. If it disappears (the canary never ran, or
+        # the Pushgateway lost it), only absent() notices.
+        expr: absent(distillate_canary_last_run_timestamp_seconds)
+        for: 2h
+        labels: {severity: warning}
+        annotations:
+          summary: "No canary metrics for 2 hours"
+          description: "The canary series is missing entirely; check the canary schedule and its metrics target."
 
   - name: distillate-drift-planned
     rules:

@@ -3,9 +3,11 @@
 # section 2.4 metrics and scripts/canary.py's metrics. Prometheus loads this file.
 #
 # Rules that need metrics nothing emits yet (drift PSI, delayed-label AUC, the promoted model's
-# canary reference) or a measurement not taken yet (the int8 package's latency) are in
-# alert_rules_planned.yml, which Prometheus does not load until Phase 3 provides them. All three
-# action: retrain rules are planned, so nothing here can trigger a retrain yet.
+# canary reference), a measurement not taken yet (the int8 package's latency), or a continuous
+# canary schedule (the two freshness rules) are in alert_rules_planned.yml, which Prometheus does
+# not load until those exist. Alerts are for people (work plan v5, 6.1): the automatic retraining
+# trigger is check_thresholds in drift_ingest_dag, not an alert. The three action: retrain rules
+# mirror its conditions and are all planned.
 #
 # Thresholds and the reasoning behind each: ../thresholds.md. Tests: alert_rules_test.yml
 # (promtool test rules) and ../tests/test_rules_and_dashboard.py.
@@ -70,8 +72,8 @@ groups:
     rules:
       - alert: DistillateCanaryAUCDrop
         # Notify only. Against a 7-day average, a legitimately promoted model with a slightly
-        # lower canary AUC would keep firing for days, so this can't be what triggers a retrain;
-        # the retrain rule (planned) compares with the promoted model's own canary value. One
+        # lower canary AUC would keep firing for days, so this can't stand for a retraining
+        # condition; the planned one compares with the promoted model's own canary value. One
         # window is one canary run: with hourly runs, "for: 3h" means three runs in a row.
         expr: |
           (avg_over_time(distillate_canary_mean_auc[7d]) - distillate_canary_mean_auc) > 0.02
@@ -89,24 +91,6 @@ groups:
         annotations:
           summary: "Canary flag recall dropped by more than 5 points on {{ $labels.set }}"
           description: "More toxic canary comments are getting through unflagged."
-
-      - alert: DistillateCanaryStale
-        expr: time() - distillate_canary_last_run_timestamp_seconds > 7200
-        for: 10m
-        labels: {severity: warning}
-        annotations:
-          summary: "No canary run in over 2 hours"
-          description: "The canary schedule may have stopped; accuracy is unmonitored."
-
-      - alert: DistillateCanaryMissing
-        # The stale rule needs the series to exist. If it disappears (the canary never ran, or
-        # its metrics are scraped through a service that is down), only absent() notices.
-        expr: absent(distillate_canary_last_run_timestamp_seconds)
-        for: 2h
-        labels: {severity: warning}
-        annotations:
-          summary: "No canary metrics for 2 hours"
-          description: "The canary series is missing entirely; check the canary schedule and its metrics target."
 
       - alert: DistillateCanaryErrors
         # The gauge holds the last run's error count until the next run, so this stays active

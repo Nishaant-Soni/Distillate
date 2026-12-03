@@ -1,20 +1,23 @@
-# Monitoring (Phase 2 drafts)
+# Monitoring
 
-Work plan v4, section 5: draft Grafana dashboards and Prometheus alert rules against a mock
-exporter, and document the alert thresholds. Phase 3 (v4 section 6) moves the same rules and
-dashboard onto the live Cloud Run service (sidecar -> Managed Service for Prometheus ->
-Grafana) and routes the retrain alerts to `retrain_dag`.
+Phase 2 (work plan v4, section 5) drafted the Grafana dashboard and Prometheus alert rules
+against a mock exporter. Phase 3 (work plan v5, 6.1) runs this stack on the ops VM: batch jobs
+(the canary and drift_ingest_dag's checks) push model and drift metrics to the **Pushgateway**,
+Prometheus scrapes it, and Grafana reads Prometheus plus Cloud Run's built-in service metrics
+from Google Cloud Monitoring. There is no sidecar on Cloud Run. The automatic retraining trigger
+is `check_thresholds` in `drift_ingest_dag`; Grafana's alerts are for people.
 
 | File | What it is |
 |---|---|
 | `mock_service.py` | Mock of the serving API (v4 2.4): `POST /predict`, `GET /health`, and `GET /metrics` with the 2.4 metric names, counted from real traffic, plus any `*.prom` files in `--textfile-dir` (the canary's). Bad input is a 422 (a request, not a service error); any failure on its side is a counted 500. Standard library only |
-| `prometheus/alert_rules.yml` | The **active** rules (9): service health and canary. Uses only metrics that exist today; Prometheus loads it |
-| `prometheus/alert_rules_planned.yml` | The **planned** rules (7), not loaded yet: latency (waits on the int8 package's p95), the canary retrain rule (waits on the promoted model's reference AUC), and drift (waits on `drift_ingest_dag`'s metrics). All three `action: retrain` rules are here |
-| `prometheus/alert_rules_test.yml` | `promtool` unit tests: no flag-rate alert when traffic goes idle, service down fires, a missing canary fires |
-| `prometheus/prometheus.yml` | Scrape config for the mock; loads the active rules only |
+| `prometheus/alert_rules.yml` | The **active** rules (7): service health and canary quality. Uses only metrics that exist today; Prometheus loads it |
+| `prometheus/alert_rules_planned.yml` | The **planned** rules (9), not loaded yet: latency (waits on the int8 package's p95), the canary retrain rule (waits on the promoted model's reference AUC), the two canary freshness rules (wait on a continuous canary schedule), and drift (waits on `drift_ingest_dag`'s pushes). All three `action: retrain` rules are here |
+| `prometheus/alert_rules_test.yml`, `alert_rules_planned_test.yml` | `promtool` unit tests: no flag-rate alert when traffic goes idle, service down fires; a missing or stale canary fires (planned) |
+| `prometheus/prometheus.yml` | Scrape config for the local stack: the mock and the Pushgateway; loads the active rules only |
+| `prometheus/prometheus.ops.yml` | Scrape config for the ops VM: the Pushgateway only (no mock) |
 | `grafana/dashboards/distillate_dashboard.json` | Dashboard: service, decisions, canary, drift (v4 section 6 panels). Panels that need Phase 3 metrics are titled "(planned)"; instances and gate history are placeholders |
 | `grafana/provisioning/` | Data source and dashboard provider, for the local stack |
-| `docker-compose.yml` | Prometheus and Grafana, for viewing the drafts locally |
+| `docker-compose.yml` | Prometheus, the **Pushgateway** (holds the canary's and drift checks' pushed metrics, saved across restarts) and Grafana. On the ops VM, `../ops/monitoring.ops.yaml` overrides it |
 | `thresholds.md` | Every threshold and why it is set where it is |
 | `tests/` | The mock follows 2.4; active rules and unplanned panels use only metrics that exist (canary names read from `canary.py`); the thresholds doc covers every rule |
 | `ruff.toml` | Data-Pipeline's ruff settings, so lint gives the same result from the repo root or here |
