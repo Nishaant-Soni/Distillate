@@ -180,6 +180,12 @@ STEP="verify"
 STEP="reference"
 "$PYTHON" "$TOOLS" reference --package "$PACKAGE" || fail "no reference outputs for the smoke test"
 
+# The smoke tolerance: SMOKE_TOLERANCE, unless the package names its own (an int8 package, whose
+# scores differ slightly between the CPU that computed its reference outputs and Cloud Run's).
+SMOKE_TOLERANCE="$("$PYTHON" "$TOOLS" tolerance --package "$PACKAGE" --default "$SMOKE_TOLERANCE")" \
+  || fail "the package's smoke_tolerance is invalid"
+echo "deploy.sh: smoke tolerance $SMOKE_TOLERANCE"
+
 # 5. Build the serving image with the package baked in.
 STEP="build"
 [ -f "$SERVING_DIR/$DOCKERFILE" ] \

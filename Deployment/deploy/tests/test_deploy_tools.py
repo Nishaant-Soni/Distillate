@@ -150,6 +150,26 @@ def test_verify_catches_missing_files_and_a_version_mismatch(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def test_smoke_tolerance_default_and_the_packages_own(tmp_path, capsys):
+    pkg = make_package(tmp_path / "p")
+    assert dt.smoke_tolerance(pkg, 1e-4) == 1e-4
+    meta = json.loads((pkg / "meta.json").read_text())
+    (pkg / "meta.json").write_text(json.dumps({**meta, "smoke_tolerance": 0.01}))
+    assert dt.smoke_tolerance(pkg, 1e-4) == 0.01
+    assert dt.main(["tolerance", "--package", str(pkg), "--default", "0.0001"]) == 0
+    assert capsys.readouterr().out.strip() == "0.01"
+
+
+@pytest.mark.parametrize("bad", [0, -0.01, 0.5, "0.01", True])
+def test_an_invalid_smoke_tolerance_is_an_error(tmp_path, bad):
+    pkg = make_package(tmp_path / "p")
+    meta = json.loads((pkg / "meta.json").read_text())
+    (pkg / "meta.json").write_text(json.dumps({**meta, "smoke_tolerance": bad}))
+    with pytest.raises(dt.DeployError, match="smoke_tolerance"):
+        dt.smoke_tolerance(pkg, 1e-4)
+    assert dt.main(["tolerance", "--package", str(pkg), "--default", "0.0001"]) == 1
+
+
 def test_resolve_by_number_and_alias():
     client = FakeClient({"2": version(2), "3": version(3)}, {"production": "2", "staging": "3"})
     assert dt.resolve(client, "m", "3") == {"version": "3", "model_version": "student-v3",
