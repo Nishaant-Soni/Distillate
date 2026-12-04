@@ -20,6 +20,7 @@ Work plan v5 §6, Shivam's lane:
 | [summarize.py](summarize.py) | Per-stage rate, p50/p95/p99, errors, instances (Cloud Monitoring), and the keeps-up rule; writes `reports/loadtest_<mode>.json` |
 | [h3_report.py](h3_report.py) | `reports/h3_report.{json,md}` from the sweep and `Model-Pipeline/reports/h3_teacher_cost.json` |
 | [remote_scores.py](remote_scores.py) | Prediction files for the gate, scored through a deployed copy (the serving CPU); no text written |
+| [instance_variation.py](instance_variation.py) | The same comments sent repeatedly to several instances: how much int8's answers differ, and flag flips (metrics only) |
 
 ## The load never touches production
 
@@ -95,6 +96,9 @@ Raw results (`results/<mode>-<time>/`: Locust's CSVs and HTML report, `requests.
    [remote_scores.py](remote_scores.py) (a private copy: `run_loadtest.sh --keep`, or
    `gcloud run deploy distillate-api-loadtest …`). `deploy.sh`'s smoke test takes the
    package's `smoke_tolerance` (0.01 for int8, from `quantize.py`) instead of fp32's 1e-4.
+   Across instances, on 2,000 gate comments sent 6 times each: 75% got two answers (spread
+   p99 0.047, max 0.08) and a label's flag flipped for 0.7%, all of them `low_confidence`
+   ([instance_variation.json](../../Model-Pipeline/reports/student/int8/instance_variation.json)).
 
 ## Results (2026-12-03/04)
 
