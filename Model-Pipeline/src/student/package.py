@@ -12,7 +12,7 @@ Built from a training run folder (``<run>/model``: weights, tokenizer, meta.json
 thresholds.json). The ONNX graph is exported with torch's dynamo exporter and checked against
 PyTorch on the same inputs at several sequence lengths and batch sizes (``package.parity``),
 including lengths other than the training ``max_length``, so the truncation sweep can score at
-64, 128 and 256. A failed check stops the build. int8 quantization is Phase 3.
+64, 128 and 256. A failed check stops the build. int8 packages: quantize.py.
 
     python -m src.student.package --run-dir outputs/student/<run> --out outputs/packages/<run>
 """

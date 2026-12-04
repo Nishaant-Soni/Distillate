@@ -1,0 +1,4 @@
+# Load test (Deployment/loadtest): Locust and the config reader. pyarrow only for --drift-dir.
+locust==2.47.0
+pyyaml==6.0.4
+pyarrow==25.0.1       # as Model-Pipeline/requirements-pipeline.txt

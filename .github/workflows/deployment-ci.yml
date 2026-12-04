@@ -1,7 +1,7 @@
 # Deployment CI: lint and tests for Deployment/ on every PR that touches it (work plan v5, 6).
 # Owner: Ruchita. Location: .github/workflows/deployment-ci.yml
 #
-# Covers each Deployment/ component that exists: serving/, deploy/, frontend/. A component
+# Covers each Deployment/ component that exists: serving/, deploy/, frontend/, loadtest/. A component
 # that isn't there yet is skipped, so this runs from day one. Deployment/monitoring/ has its own
 # workflow (monitoring-ci.yml, Sai), so it is excluded here to avoid running the same tests twice.
 #
@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: [serving, deploy, frontend]
+        component: [serving, deploy, frontend, loadtest]
     defaults:
       run:
         working-directory: Deployment

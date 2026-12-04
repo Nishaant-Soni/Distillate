@@ -294,6 +294,50 @@ def flag_rate_drift(predictions: pd.DataFrame, reference_rate: float | None,
     }
 
 
+# ---------------------------------------------------------------- Prometheus output
+
+
+def prometheus_text(input_result: dict[str, Any] | None = None,
+                    flag_result: dict[str, Any] | None = None,
+                    delayed_mean_auc: float | None = None,
+                    reference: str = "wikipedia_train",
+                    batch: int | None = None) -> str:
+    """Drift metrics in Prometheus text format, to push as job distillate_drift.
+
+    ``input_result`` is input_drift's dict, ``flag_result`` flag_rate_drift's, and
+    ``reference`` names the baseline both were computed against (wikipedia_train for the
+    baseline built here; civil_start for the planned second reference). ``delayed_mean_auc``
+    is the delayed-label mean AUC over the five Civil labels (drift_ingest's evaluate step).
+    A PSI of None (an empty batch, no flag-rate reference) is left out: Prometheus has no null,
+    and a missing sample is the honest encoding. These are the names the alert rules and
+    dashboard use (Deployment/monitoring/thresholds.md, "Metric names").
+    """
+    if not re.fullmatch(r"[a-z_]+", reference):
+        raise ValueError(f"reference must be lowercase letters and _: {reference!r}")
+    psi: list[tuple[str, float]] = []
+    if input_result:
+        psi += [(name, f["psi"]) for name, f in input_result.get("features", {}).items()
+                if f.get("psi") is not None]
+    if flag_result and flag_result.get("psi") is not None:
+        psi.append(("flag_rate", flag_result["psi"]))
+
+    lines = ["# HELP distillate_drift_psi PSI of the latest drift batch, per feature and "
+             "reference.",
+             "# TYPE distillate_drift_psi gauge"]
+    lines += [f'distillate_drift_psi{{feature="{name}",reference="{reference}"}} {float(value)}'
+              for name, value in psi]
+    if delayed_mean_auc is not None:
+        lines += ["# HELP distillate_delayed_label_mean_auc Mean AUC on the previous batch's "
+                  "delayed gold labels.",
+                  "# TYPE distillate_delayed_label_mean_auc gauge",
+                  f"distillate_delayed_label_mean_auc {float(delayed_mean_auc)}"]
+    if batch is not None:
+        lines += ["# HELP distillate_drift_batch The drift batch these metrics describe.",
+                  "# TYPE distillate_drift_batch gauge",
+                  f"distillate_drift_batch {int(batch)}"]
+    return "\n".join(lines) + "\n"
+
+
 # ---------------------------------------------------------------- stage
 
 

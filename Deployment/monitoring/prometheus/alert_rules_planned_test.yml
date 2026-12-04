@@ -1,0 +1,44 @@
+# promtool unit tests for alert_rules_planned.yml, so the planned rules stay correct while they
+# wait to become active:
+#   docker run --rm -v "$PWD/prometheus:/p" --entrypoint promtool prom/prometheus:v2.55.1 test rules /p/alert_rules_planned_test.yml
+
+rule_files:
+  - alert_rules_planned.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Canary missing: no canary series exists at all. The stale rule can't see this (it needs the
+  # series); absent() can.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="pushgateway", instance="pushgateway:9091"}'
+        values: '1x200'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: DistillateCanaryMissing
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: DistillateCanaryMissing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: "No canary metrics for 2 hours"
+              description: "The canary series is missing entirely; check the canary schedule and its metrics target."
+
+  # Canary stale: the last run was 3 hours ago.
+  - interval: 1m
+    input_series:
+      - series: 'distillate_canary_last_run_timestamp_seconds{job="distillate_canary"}'
+        values: '0x300'     # a run at t=0, never again
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: DistillateCanaryStale
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: DistillateCanaryStale
+        exp_alerts:
+          - exp_labels: {severity: warning, job: distillate_canary}
+            exp_annotations:
+              summary: "No canary run in over 2 hours"
+              description: "The canary schedule may have stopped; accuracy is unmonitored."

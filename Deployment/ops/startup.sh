@@ -60,10 +60,14 @@ MLFLOW_TRACKING_URI=$MLFLOW_URI
 MLFLOW_TRACKING_USERNAME=team
 MLFLOW_TRACKING_PASSWORD=$(secret mlflow-password)
 GITHUB_DISPATCH_TOKEN=$(secret github-dispatch-token)
+# The monitoring stack's Pushgateway, on the shared distillate-ops network (airflow.ops.yaml).
+PUSHGATEWAY_URL=http://pushgateway:9091
 EOF
-# Grafana is the one service reachable from outside (port 3000, with a login).
+# Grafana is the one service reachable from outside (port 3000, with a login). Its alerts go to
+# Slack through the same webhook as Airflow's (work plan v5 6.1: "All alerts go to Slack").
 cat > "$DIR/Deployment/monitoring/.env" <<EOF
 GRAFANA_ADMIN_PASSWORD=$(secret grafana-admin-password)
+SLACK_WEBHOOK_URL=$(secret slack-webhook-url)
 EOF
 umask 022
 

@@ -40,21 +40,3 @@ tests:
             exp_annotations:
               summary: "Serving API is not answering scrapes"
               description: "Prometheus has not reached mock:8000 for 2 minutes."
-
-  # Canary missing: the service is up, but no canary series exists at all. The stale rule can't
-  # see this (it needs the series); absent() can.
-  - interval: 1m
-    input_series:
-      - series: 'up{job="distillate", instance="mock:8000"}'
-        values: '1x200'
-    alert_rule_test:
-      - eval_time: 1h
-        alertname: DistillateCanaryMissing
-        exp_alerts: []
-      - eval_time: 3h
-        alertname: DistillateCanaryMissing
-        exp_alerts:
-          - exp_labels: {severity: warning}
-            exp_annotations:
-              summary: "No canary metrics for 2 hours"
-              description: "The canary series is missing entirely; check the canary schedule and its metrics target."
