@@ -135,11 +135,15 @@ CI (`.github/workflows/model-pipeline-ci.yml`) runs `ruff check src tests` and t
 | `src/teacher/h3_cost.py` | Phase 3: the teacher's serving cost for H3, from notebook 20's sweep (#63; section 1.10) |
 | `src/student/retrain.py`, `src/pipeline/promote_check.py` | Phase 3: the retraining run's extra rows and held-out batch (#69), and the promotion rule (#68; section 1.11) |
 
-### 1.10 Phase 3: the teacher's serving cost (H3)
+### 1.10 Phase 3: serving cost, student against teacher (H3)
 
-H3 compares serving the student with serving the teacher. This is the teacher's side: raw Qwen
-(the P2 zero-shot prompts, which is what the stack's cost is: its TF-IDF part is negligible on
-CPU) served with vLLM on **one T4**, model card section 3, *Serving cost (H3)*.
+**Result: at 10 comments/s the teacher costs 7.5× as much to serve as the student, $30.00 against
+$4.00 per million comments,** while the student's gate-set mean AUC is 0.9841 against the stack
+teacher's 0.9822 (model card section 3, *Serving cost (H3)*). The student's side is Shivam's:
+the int8 student on one Cloud Run instance (2 vCPU, 2 GiB), measured over HTTPS with network
+time included (`Deployment/loadtest/reports/h3_report.md`). This section is the teacher's side:
+raw Qwen (the P2 zero-shot prompts, which is what the stack's cost is: its TF-IDF part is
+negligible on CPU) served with vLLM on **one T4**.
 
 | | |
 |---|---|
@@ -186,7 +190,12 @@ full design (agreed Nov 21) is `docs/retraining.md`; `retrain_dag` (Vaishnavi) r
   Civil labels (no `severe_toxicity`), higher than production's (`min_gain: 0.0`), on the same
   rows, with at least 95% of the batch scored by both (`min_coverage`). Production's scores are
   the ones `drift_ingest` stored when the batch went through the live service. A paired
-  bootstrap of the difference is recorded but doesn't change the verdict.
+  bootstrap of the difference is recorded but doesn't change the verdict. If `@production` has
+  changed since the batch was scored, `retrain_dag` rescores it through the live service first.
+* **Retrains are fp32:** the run trains v1's recipe and registers it unquantized, while the chosen
+  serving model is v1's int8 package (v3). A retrain that wins would serve at fp32's latency
+  (p95 137 ms rather than 81 ms in Shivam's load test). Quantizing in the retrain job
+  (`src/student/quantize.py`) would close this; not done in Phase 3 (model card section 10).
 
 ```bash
 python -m src.pipeline.promote_check --batch 5 \

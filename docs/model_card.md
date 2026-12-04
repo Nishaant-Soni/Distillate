@@ -717,7 +717,9 @@ The inputs over-represent long comments: their lengths are spread evenly up to t
 while 6.5% of training comments reach 256 tokens (Phase 2 report). Even so, the full-length
 time on Cloud Run's 2 vCPUs (about 360 to 380 ms) is well above Phase 2's measurement on
 Kaggle's CPU (p95 144 ms at 256 tokens, section 4). The 50 ms p95 budget is not met. The
-student load test gives the real p95 and throughput; int8 is the first lever (section 4).
+load test below, on the H3 load comments (Civil drift comments, as served), is the measurement
+to quote: fp32 v1 at p95 137 ms, int8 at 81 ms. This spot check's 361 ms is higher because its
+inputs run up to 4,079 characters.
 
 **Serving model decision and load test (Dec 3-4, 2026; Shivam).** Measured on Cloud Run
 (2 vCPU, 2 GiB, us-east1) with the teacher's 2,000 H3 load comments, on a private copy of the
@@ -775,3 +777,4 @@ finds it better on the held-out drift batch), with the first closed loop planned
 | 2026-12-03 | Section 13: the `retrain_dag` deploy trigger, the rollback's target check, and a pointer to `Deployment/README.md` (Ruchita's review) (Nishaant) |
 | 2026-12-03 | Section 13: the rate limit counts each caller separately (Ruchita's `X-Forwarded-For` check on a test revision) (Nishaant) |
 | 2026-12-04 | Section 13: the serving model decision (int8, p95 81 ms), its gate on Cloud Run's scores, the load test, the per-package smoke tolerance; section 10: int8 scores depend on the CPU (instance-to-instance measurement), retrains are fp32; section 3: the student's H3 half; section 1 (Shivam) |
+| 2026-12-04 | Section 13: the Nov 24 spot check points to the load test as the figure to quote (Nishaant) |
