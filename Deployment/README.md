@@ -283,8 +283,10 @@ the **previous** batch, since its labels arrive a batch late. `canary_replay` pu
 **Schedules.** The DAG is created paused and, with `drift_ingest.enabled: false` (the default),
 has no schedule: each batch is released by triggering the DAG by hand. That's on purpose for the
 demo, so the stream only moves when someone presents it. With `enabled: true`,
-`drift_ingest.schedule` picks `demo` (every 5 minutes) or `real` (`@weekly`). `max_active_runs: 1`
-and no catch-up, so runs never overlap and a slow run delays the next one instead.
+`drift_ingest.schedule` picks `demo` (every 5 minutes) or `real` (`@weekly`). Either way the DAG
+must be **unpaused** first: on a paused DAG, a run triggered by hand only waits in the queue, and
+a schedule doesn't run at all. `max_active_runs: 1` and no catch-up, so runs never overlap and a
+slow run delays the next one instead.
 
 **The obfuscation scenario.** The natural stream stays below the 0.25 alert, so the closed loop
 needs an attack. With `drift_ingest.scenario.kind: obfuscation`, half the comments of the listed
@@ -298,19 +300,25 @@ judged on clean batch 1 (§4.5), so the attack starts the loop; the promotion ch
 held-out data. Don't list a batch that a later retrain holds out (batch 2 is the holdout at
 `next_batch = 4`): its stored predictions are on the disguised text.
 
-**Running the closed loop (Dec 2 and the expo):**
+**Running the closed loop (the recorded run and the expo):**
 
-1. Reset the stream on the ops VM: delete `Data-Pipeline/reports/drift/` (it holds
-   `state.json`, so `next_batch` goes back to 0 and any earlier trigger is forgotten).
-2. Set `drift_ingest.scenario.kind: obfuscation` (`batches: [2]`); for the expo schedule also
+1. Start the ops VM and wait for Airflow. Make the edits below **on the day, after the VM has
+   started**: `startup.sh` checks the branch out again on every boot, and the VM stops itself at
+   1 am, so earlier edits are gone after a restart.
+2. Reset the stream: delete `Data-Pipeline/reports/drift/` (it holds `state.json`, so
+   `next_batch` goes back to 0 and any earlier trigger is forgotten). Set
+   `drift_ingest.scenario.kind: obfuscation` (`batches: [2]`); for the expo schedule also
    `canary_max_rows: 500`, `enabled: true`, `schedule: demo`.
-3. Unpause `retrain_dag`, and trigger `drift_ingest_dag` three times (batches 0, 1, 2). Batches 0
-   and 1 show the usual "warn" drift; batch 2 breaches and triggers `retrain_dag`.
-4. Afterwards, set `scenario.kind` back to `null`.
+3. **Unpause `drift_ingest_dag` and `retrain_dag`,** then trigger `drift_ingest_dag` three times
+   (batches 0, 1, 2), or let the demo schedule do it. Batches 0 and 1 show the usual "warn"
+   drift; batch 2 breaches and triggers `retrain_dag`.
+4. Afterwards, undo everything: set `scenario.kind` back to `null`, pause `drift_ingest_dag` and
+   `retrain_dag` again, and for the expo set `enabled: false` and `canary_max_rows: null`.
 
 Outside Airflow, `python -m scripts.drift_ingest` (from `Data-Pipeline`) runs one batch without
 the canary, and reports what `check_thresholds` would decide without recording a trigger or
-posting to Slack.
+posting to Slack. It does release the batch and move `next_batch` on in `state.json`, so don't
+mix command-line runs with DAG runs without resetting the stream first.
 
 ### 4.5 Retraining and the closed loop (Vaishnavi)
 
