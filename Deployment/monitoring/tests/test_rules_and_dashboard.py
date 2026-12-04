@@ -1,9 +1,10 @@
 """Consistency checks: the alert rules, dashboard and thresholds doc agree with each other, and
 active rules and panels only use metrics that exist today.
 
-"Exist today" means emitted by the mock (the section 2.4 names) or by scripts/canary.py, whose
-names are read from canary.py itself rather than a hand-copied list. Metrics that only Phase 3
-will emit may appear only in alert_rules_planned.yml and in dashboard panels titled "(planned)".
+"Exist today" means emitted by the mock (the section 2.4 names), by scripts/canary.py, or by
+drift.prometheus_text (pushed by drift_ingest_dag), whose names are read from that code itself
+rather than a hand-copied list. Metrics nothing emits yet may appear only in
+alert_rules_planned.yml and in dashboard panels titled "(planned)".
 """
 
 import json
@@ -22,9 +23,8 @@ PROMETHEUS = HERE / "prometheus"
 DASHBOARD = HERE / "grafana" / "dashboards" / "distillate_dashboard.json"
 THRESHOLDS = HERE / "thresholds.md"
 
-# Exported only in Phase 3 (named in thresholds.md and alert_rules_planned.yml).
-PLANNED_METRICS = {"distillate_drift_psi", "distillate_delayed_label_mean_auc",
-                   "distillate_canary_reference_mean_auc"}
+# Named in thresholds.md and alert_rules_planned.yml, but not emitted yet.
+PLANNED_METRICS = {"distillate_canary_reference_mean_auc"}
 METRIC = re.compile(r"\b(distillate_[a-z_]+)\b")
 
 
@@ -59,8 +59,18 @@ def canary_metrics():
 
 
 @pytest.fixture(scope="module")
-def known(canary_metrics):
-    return _families(mock.Metrics().text()) | canary_metrics
+def drift_metrics():
+    """The metric families drift_ingest_dag pushes, from drift.prometheus_text itself."""
+    sys.path.insert(0, str(DATA_PIPELINE))
+    drift = pytest.importorskip("scripts.drift", reason="needs Data-Pipeline/scripts/drift.py")
+    text = drift.prometheus_text({"features": {"nonalpha_share": {"psi": 0.2}}},
+                                 {"psi": 0.1}, delayed_mean_auc=0.9, batch=3)
+    return _families(text)
+
+
+@pytest.fixture(scope="module")
+def known(canary_metrics, drift_metrics):
+    return _families(mock.Metrics().text()) | canary_metrics | drift_metrics
 
 
 @pytest.fixture(scope="module")
@@ -262,7 +272,8 @@ def test_every_active_rule_reaches_grafana_unchanged(active):
     grafana = [r for g in yaml.safe_load((ALERTING / "rules.yml").read_text())["groups"]
                for r in g["rules"]]
     by_title = {r["title"]: r for r in grafana}
-    assert set(by_title) == {r["alert"] for r in active} | {"DistillateLatencyP95High"}
+    assert set(by_title) == {r["alert"] for r in active} | {"DistillateLatencyP95High",
+                                                            "DistillateCloudRunErrorRate"}
     uids = [r["uid"] for r in grafana]
     assert len(uids) == len(set(uids)) and all(len(u) <= 40 for u in uids)
     for rule in active:
@@ -292,25 +303,85 @@ def test_slack_alerting_is_loaded_on_the_ops_vm_only():
     assert "SLACK_WEBHOOK_URL=$(secret slack-webhook-url)" in (OPS / "startup.sh").read_text()
 
 
+def test_an_empty_webhook_costs_slack_only_not_the_monitoring_stack():
+    """With an empty slack-webhook-url, a required variable would stop the whole compose project
+    (Prometheus and the Pushgateway too). Instead Grafana gets a URL that can't resolve."""
+    ops = _compose(OPS / "monitoring.ops.yaml")["services"]["grafana"]
+    value = ops["environment"]["SLACK_WEBHOOK_URL"]
+    assert value.startswith("${SLACK_WEBHOOK_URL:-https://") and ".invalid/" in value
+    assert ":?" not in value
+    startup = (OPS / "startup.sh").read_text()
+    assert 'if [ -z "$GRAFANA_SLACK_WEBHOOK" ]; then' in startup
+    assert 'GRAFANA_SLACK_WEBHOOK="https://slack-webhook-url-is-empty.invalid/"' in startup
+    assert "SLACK_WEBHOOK_URL=$GRAFANA_SLACK_WEBHOOK" in startup
+
+
+def _grafana_rules():
+    return {r["title"]: r for g in yaml.safe_load((ALERTING / "rules.yml").read_text())["groups"]
+            for r in g["rules"]}
+
+
+def _by_ref(rule):
+    return {step["refId"]: step for step in rule["data"]}
+
+
+def _cloud_run_series(step, metric):
+    """A Builder-format query on one of distillate-api's Cloud Run metrics."""
+    assert step["datasourceUid"] == "cloud-monitoring"
+    assert step["model"]["queryType"] == "timeSeriesList"  # not promQL
+    series = step["model"]["timeSeriesList"]
+    assert series["filters"][2] == f"run.googleapis.com/{metric}"
+    assert "distillate-api" in series["filters"]
+    assert series["alignmentPeriod"] == "+300s"
+    return series
+
+
 def test_the_latency_alert_reads_cloud_runs_own_metric():
     """v5: "move the latency rule to Cloud Run's latency metric", in the Builder format (the
     promQL query type has a reported alerting bug in the Cloud Monitoring plugin)."""
     import grafana_rules
 
-    rules = {r["title"]: r for g in yaml.safe_load((ALERTING / "rules.yml").read_text())["groups"]
-             for r in g["rules"]}
-    rule = rules["DistillateLatencyP95High"]
-    query = rule["data"][0]
-    assert query["datasourceUid"] == "cloud-monitoring"
-    assert query["model"]["queryType"] == "timeSeriesList"  # not promQL
-    series = query["model"]["timeSeriesList"]
-    assert series["filters"][2] == "run.googleapis.com/request_latencies"
-    assert "distillate-api" in series["filters"]
+    rule = _grafana_rules()["DistillateLatencyP95High"]
+    steps = _by_ref(rule)
+    series = _cloud_run_series(steps["A"], "request_latencies")
     assert series["crossSeriesReducer"] == "REDUCE_PERCENTILE_95"
-    [condition] = rule["data"][2]["model"]["conditions"]
-    assert condition["evaluator"] == {"type": "gt",
-                                      "params": [grafana_rules.LATENCY_THRESHOLD_MS]}
-    assert rule["noDataState"] == "OK"  # no traffic, at zero instances, is healthy
+    assert rule["condition"] == "C" and rule["noDataState"] == "OK"  # no traffic is healthy
+    assert grafana_rules.LATENCY_THRESHOLD_MS == 300  # int8 (v3): p95 at most 267 ms up to 50/s
+
+
+def test_one_slow_window_cannot_fire_the_latency_alert():
+    """A drift batch (2,013 requests in about a minute) had a 5-minute p95 of 601 ms, with no
+    traffic around it. The rule takes the lowest window with traffic over 15 minutes and needs
+    at least two of them, so a single slow burst can't fire it."""
+    import grafana_rules
+
+    rule = _grafana_rules()["DistillateLatencyP95High"]
+    steps = _by_ref(rule)
+    assert steps["A"]["relativeTimeRange"] == {"from": 900, "to": 0}  # three 5-minute windows
+    assert (steps["B"]["model"]["reducer"], steps["B"]["model"]["expression"]) == ("min", "A")
+    assert (steps["N"]["model"]["reducer"], steps["N"]["model"]["expression"]) == ("count", "A")
+    assert steps["B"]["model"]["settings"]["mode"] == "dropNN"  # empty windows don't count
+    assert steps["C"]["model"]["expression"] == (
+        f"$B > {grafana_rules.LATENCY_THRESHOLD_MS} && $N >= {grafana_rules.LATENCY_MIN_WINDOWS}")
+    assert grafana_rules.LATENCY_MIN_WINDOWS >= 2
+
+
+def test_the_live_service_has_an_error_alert():
+    """The Prometheus error and down rules read the mock's metrics, so on the ops VM only this
+    rule watches the live service's errors (a service that is down answers 5xx too)."""
+    import grafana_rules
+
+    rule = _grafana_rules()["DistillateCloudRunErrorRate"]
+    steps = _by_ref(rule)
+    errors = _cloud_run_series(steps["E"], "request_count")
+    total = _cloud_run_series(steps["T"], "request_count")
+    assert errors["filters"][-3:] == ["metric.label.response_code_class", "=", "5xx"]
+    assert "response_code_class" not in total["filters"]
+    assert errors["crossSeriesReducer"] == total["crossSeriesReducer"] == "REDUCE_SUM"
+    assert steps["C"]["model"]["expression"] == (
+        f"$EL / $TL > {grafana_rules.ERROR_RATE} && $TL >= {grafana_rules.ERROR_MIN_REQUESTS}")
+    assert grafana_rules.ERROR_RATE == 0.05  # the same 5% as DistillateErrorRateCritical
+    assert rule["labels"]["severity"] == "critical" and rule["noDataState"] == "OK"
 
 
 def test_thresholds_doc_covers_the_grafana_rules():

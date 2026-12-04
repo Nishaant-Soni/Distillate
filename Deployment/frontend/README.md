@@ -1,8 +1,8 @@
 # Demo app (`Deployment/frontend/`)
 
 Streamlit app with two tabs under one "Distillate" title (work plan v5, section 6). Live at
-https://distillate-frontend-x26zqukapq-ue.a.run.app, on the live `distillate-api` (v1) since
-Nov 24.
+https://distillate-frontend-x26zqukapq-ue.a.run.app, on the live `distillate-api`: v1 from Nov 24,
+v3 (v1's int8 package) since Dec 4.
 
 * **Try it:** a short intro (the student, the teacher, and that a flag means *send it to a
   human moderator*, never *remove it*), then scores a comment through the serving API
@@ -19,11 +19,12 @@ Nov 24.
     `demo_app/masking.py`), with a toggle for the original. Presets are shown masked and never
     in an editable box. Rate limited per visitor and per instance.
 * **Status:** `@production` and `@staging` from the MLflow registry (version, gate result,
-  Artifact Registry upload, last alias move); what is serving, as one line ("**v1** live since
-  2026-11-24 15:56 UTC · smoke test passed on 50 inputs · deploy run"), from the newest
+  Artifact Registry upload, last alias move); what is serving, as one line ("**v3** live since
+  2026-12-04 17:40 UTC · smoke test passed on 50 inputs · deploy run"), from the newest
   `deployed` or `rolled-back` line of `deployments.jsonl`, and any newer attempt that didn't
-  succeed; the last retraining, also as one line; and the Grafana link. Anything that doesn't
-  exist yet shows as "not yet". **Who ran a deploy is never shown** (the page is public; the
+  succeed; the last retraining, also as one line; and where the Grafana dashboards are (a note
+  pointing to `Deployment/README.md` 4.3: Grafana runs on the ops VM, whose address changes at
+  each start, so there is no fixed link). Anything that doesn't exist yet shows as "not yet". **Who ran a deploy is never shown** (the page is public; the
   record stays in the log and the run).
   * **The `@staging` flag** (v5 section 6.1): `@staging` newer than `@production` with no
     deployment line naming it means a requested deploy never ran (a replaced deploy run never
@@ -63,7 +64,7 @@ DISTILLATE_API_URL=http://127.0.0.1:8000 streamlit run app.py
 | `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD` | unset: no registry | the team MLflow server, for Status and the thresholds. On Cloud Run the password comes from Secret Manager (`--set-secrets`) |
 | `DEPLOYMENTS_LOG` | unset: "not yet" | `deploy.sh`'s `deployments.jsonl`, a local path (on Cloud Run, the read-only mount of `gs://distillate-mlops-data/deployments/`) |
 | `RETRAIN_RECORDS` | unset: "not yet" | a folder of `retrain_dag`'s `<run_id>.json` records (on Cloud Run, `/mnt/deployments/retrain`: `gs://distillate-mlops-data/deployments/retrain/` through the same mount) |
-| `GRAFANA_URL` | unset: "not yet" | the Grafana link |
+| `GRAFANA_URL` | unset: a note pointing to `Deployment/README.md` 4.3 | a Grafana link. Left unset: Grafana runs on the ops VM, which is off by default and gets a new address at each start, so there is no fixed URL |
 | `DISTILLATE_SESSION_PER_MINUTE`, `DISTILLATE_INSTANCE_PER_MINUTE` | 10, 60 | the rate limits |
 | `DISTILLATE_MAX_CHARS` | 2000 | the longest comment the page sends |
 

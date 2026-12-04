@@ -156,8 +156,8 @@ and [`monitoring/README.md`](monitoring/README.md). Builds on #82 (Pushgateway) 
 | Metrics | Source | How they reach Grafana |
 |---|---|---|
 | Service: p50/p95 latency, requests per second, 5xx errors, instances | Cloud Run's built-in metrics for `distillate-api` | Grafana's Google Cloud Monitoring data source, signing in as the ops VM's service account (no key file) |
-| Model: canary AUC, F1, flag precision and recall (five labels on Civil) | The canary task in `drift_ingest_dag` (`Data-Pipeline/scripts/canary.py`) | Pushed to the Pushgateway (job `distillate_canary`), scraped by Prometheus. The push call in the task is still to come; `scripts/metrics_push.py` provides it |
-| Drift: PSI on length, out-of-vocabulary rate, non-alphabetic share and flag rate; delayed-label AUC | `drift_ingest_dag` (`Data-Pipeline/scripts/drift.py`) | Pushed to the Pushgateway (job `distillate_drift`, text from `drift.prometheus_text()`), scraped by Prometheus. Push call still to come, as above |
+| Model: canary AUC, F1, flag precision and recall (five labels on Civil) | The canary task in `drift_ingest_dag` (`Data-Pipeline/scripts/canary.py`) | Pushed to the Pushgateway (job `distillate_canary`), scraped by Prometheus. Pushed after each canary run (`scripts/metrics_push.py`, #85) |
+| Drift: PSI on length, out-of-vocabulary rate, non-alphabetic share and flag rate; delayed-label AUC | `drift_ingest_dag` (`Data-Pipeline/scripts/drift.py`) | Pushed to the Pushgateway (job `distillate_drift`, text from `drift.prometheus_text()`), scraped by Prometheus. Pushed once per batch, after the evaluate step (#85) |
 
 No comment text reaches any metric, dashboard or alert: the canary and drift metrics are
 numbers only (tests check it), and `/metrics` stays off on Cloud Run.
@@ -186,16 +186,21 @@ they never start a retrain. They also only run while the ops VM is on.
 
 | Alert | Fires when | Why there |
 |---|---|---|
-| `DistillateLatencyP95High` | Cloud Run's p95 latency for `distillate-api` above 500 ms for 10 min | v5's 50 ms budget is for the int8 package, which isn't built; the deployed fp32 p95 is about 360 ms, so 500 ms catches a real slowdown without firing on normal traffic. Revisit with the serving decision (§5) |
+| `DistillateLatencyP95High` | Cloud Run's 5-minute p95 for `distillate-api` above 300 ms in every window with traffic over the last 15 min (at least two windows), then for 5 min | The served model is int8 (v3): Shivam's load test measured p95 81 ms at low load and at most 267 ms up to 50 comments/s (§5), so 300 ms is above all of it. A single burst can't fire it. If a retrain puts fp32 back in production (it was 500 ms for fp32), raise it again |
+| `DistillateCloudRunErrorRate` | More than 5% of `distillate-api`'s requests answered 5xx in the latest 5-minute window (at least 20 requests), for 5 min | The live service's error alert, on Cloud Run's `request_count`. A service that is down answers 5xx too. Consider a rollback (§4.1) |
+| `DistillateDomainShiftBeyondKnown` | Input-drift PSI at or above 0.25 against Wikipedia train | The condition `check_thresholds` retrains on, so a breach posts twice: from `check_thresholds` (which says whether a retrain started) and from Grafana |
 | `DistillateCanaryAUCDrop` | Canary mean AUC more than 0.02 below its 7-day average, for 3 runs | The canary replays the same comments, so an unchanged model gives the same AUC every run: a drop means the service changed |
 | `DistillateCanaryFlagRecallDrop` | Canary flag recall more than 5 points below its 7-day average, for 3 runs | Toxic comments getting through is the failure moderation cares about most |
 | `DistillateCanaryErrors` | The last canary run had failed calls | The canary sends the same comments every time, so any failure is worth knowing |
 
 The service-health rules on the mock's `/metrics` (`DistillateServiceDown`, the error-rate rules,
-`DistillateFlagRateShift`) apply to local runs; on the VM they have no data, which is their
-healthy state. The two canary freshness rules are planned, not active: the canary runs with the
-drift batches (v5: "model metrics and drift metrics share one schedule"), so a 2-hour window
-would fire almost all the time. The drift alert rules are planned until the drift pushes land.
+`DistillateFlagRateShift`) apply to local runs only: `/metrics` is off on Cloud Run, so on the VM
+they never have data. On the live service, `DistillateCloudRunErrorRate` and
+`DistillateLatencyP95High` cover errors and latency. The two canary freshness rules are planned,
+not active: the canary runs with the drift batches (v5: "model metrics and drift metrics share one
+schedule"), so a 2-hour window would fire almost all the time. Of the drift rules, only the one
+against Wikipedia train is active; the others wait on the `civil_start` reference and a two-batch
+mean of the delayed-label AUC (`monitoring/thresholds.md`).
 
 **Retraining thresholds** (`check_thresholds` in `drift_ingest_dag`, values in
 `Data-Pipeline/config/pipeline.yaml`, `drift_ingest.thresholds`). These, not the alerts, start
@@ -205,7 +210,7 @@ would fire almost all the time. The drift alert rules are planned until the drif
 |---|---|---|
 | `psi_alert` | 0.25 | A large shift by the usual PSI rule of thumb. PSI is measured against the Wikipedia training baseline, where the natural Civil stream peaks around 0.18 (non-alphabetic share 0.10 to 0.18, OOV 0.05 to 0.13, no trend over the 20 batches), so 0.25 means traffic further from the training data than the known domain shift. On the natural stream no batch should trigger by itself; the obfuscation scenario (disguised comments in batch 2) is designed to push the non-alphabetic share past it for the closed-loop demo |
 | `delayed_auc_drop` | 0.03 below `reference_auc`, on the mean of the last two batches | One 2,000-comment batch moves by up to about ±0.04 by chance; the mean of two by about ±0.03, so a larger drop is more than noise. **Off while `reference_auc` is `null`**: set it to production's delayed-label mean AUC to turn this rule on |
-| `min_next_batch` | 3 | A retrain needs labeled batches to train on plus the newest one held out for the promotion check (v5 6.1), so none before three batches are out |
+| `min_next_batch` | 3 | A retrain trains on batches 0 to n−3 and holds out the second-newest (n−2) for the promotion check; the newest (n−1) has no labels yet (v5 6.1). So none before three batches are out |
 | `cooldown_batches`, `cooldown_hours` | 2 batches, 6 hours | No second trigger while a retrain runs (up to about 5 hours) or before the new model has seen new batches (v5: "within the next two batches") |
 
 A breach always posts to Slack, including when the retrain is deferred by `min_next_batch` or the
@@ -217,8 +222,11 @@ package), not that the data drifted. Retraining wouldn't fix that; a rollback (�
 canary drop alerts people through Grafana, and retraining stays on data signals: input drift, and
 delayed-label AUC once `reference_auc` is set.
 
-**Known limits.** The Cloud Monitoring panels and the latency alert are checked for format only:
-they return real data only on the ops VM. The canary's mean AUC is fragile on rare labels
+**Known limits.** The Cloud Monitoring query was checked live: `request_latencies` for
+`distillate-api` returns data. What is left to check is Grafana itself on the ops VM, where it signs
+in to Cloud Monitoring: that the service panels show traffic and the two Cloud Run rules show
+`health: ok`. Locally, the rules were checked by loading them into Grafana 11.3 and evaluating
+their conditions on test data. The canary's mean AUC is fragile on rare labels
 (`canary_civil` has only 3 threat positives), so a canary AUC used for any automatic decision
 should be weighted by positives.
 

@@ -40,3 +40,24 @@ tests:
             exp_annotations:
               summary: "Serving API is not answering scrapes"
               description: "Prometheus has not reached mock:8000 for 2 minutes."
+
+  # Drift against Wikipedia train, as drift_ingest_dag pushes it (job distillate_drift): a normal
+  # Civil batch (non-alphabetic share 0.15) stays quiet; the obfuscation scenario's batch (0.95)
+  # fires. Flag-rate PSI is left out of this rule, so a high one doesn't fire it.
+  - interval: 1m
+    input_series:
+      - series: 'distillate_drift_psi{job="distillate_drift", feature="nonalpha_share", reference="wikipedia_train"}'
+        values: '0.15x10 0.95x10'
+      - series: 'distillate_drift_psi{job="distillate_drift", feature="flag_rate", reference="wikipedia_train"}'
+        values: '0.9x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DistillateDomainShiftBeyondKnown
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: DistillateDomainShiftBeyondKnown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: distillate_drift, feature: nonalpha_share, reference: wikipedia_train}
+            exp_annotations:
+              summary: "nonalpha_share is further from the training data than ever measured"
+              description: "PSI 0.950 against Wikipedia train (batch record: drift_ingest_dag; check_thresholds decides the retrain)."

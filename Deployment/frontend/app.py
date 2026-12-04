@@ -4,8 +4,8 @@
 
 Try-it scores a comment through the serving API (or the mock when ``DISTILLATE_API_URL`` isn't
 set) and shows it masked by default. Status shows the registry's ``@production`` and
-``@staging``, the last deployment, the last retraining and the Grafana links, with "not yet"
-for whatever doesn't exist yet. The app never logs or stores the text it scores.
+``@staging``, the last deployment, the last retraining and where the Grafana dashboards are,
+with "not yet" for whatever doesn't exist yet. The app never logs or stores the text it scores.
 """
 
 from __future__ import annotations
@@ -92,6 +92,14 @@ def session_window() -> rate_limit.SlidingWindow:
     return st.session_state["window"]
 
 
+# Grafana runs on the ops VM, which is off by default and gets a new address at each start, so
+# there is no fixed link to show (GRAFANA_URL stays unset); the team reaches it as the Deployment
+# README describes, and it needs the team's login.
+GRAFANA_NOTE = (
+    "Service, canary and drift dashboards are in **Grafana on the team's ops VM**, which runs "
+    "only while the team is working on the system (it needs the team's login). How to reach "
+    "it: `Deployment/README.md`, section 4.3."
+)
 INTRO = ("Distillate scores an English comment for six kinds of toxicity. The model is a small "
          "DistilBERT **student**, trained on human labels and on the scores of a larger "
          "**teacher** (an LLM, Qwen3-4B, combined with a TF-IDF model). A flag means *send it "
@@ -240,7 +248,7 @@ def status() -> None:
     if info.grafana_url:
         st.link_button("Open Grafana", info.grafana_url)
     else:
-        st.write("not yet: no Grafana URL configured (GRAFANA_URL)")
+        st.markdown(GRAFANA_NOTE)
 
 
 # Tabs at the top, not a sidebar switch, which phones hide behind a menu. Streamlit runs both

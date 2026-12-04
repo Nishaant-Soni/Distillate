@@ -16,7 +16,7 @@
 #   API_URL [distillate-api's URL if it answers /health as the serving app does, else empty:
 #           the built-in mock]
 #   MLFLOW_TRACKING_URI [the repository variable MLFLOW_TRACKING_URI, via gh; "" for none]
-#   MLFLOW_TRACKING_USERNAME [team]  GRAFANA_URL [empty: "not yet" on Status]
+#   MLFLOW_TRACKING_USERNAME [team]  GRAFANA_URL [empty: a pointer to Deployment/README.md 4.3 on Status]
 #
 # One-time setup first (the service account and its access): setup_frontend.sh.
 # Exit codes: 0 deployed and healthy; 1 a step failed (the message says which); 2 usage.

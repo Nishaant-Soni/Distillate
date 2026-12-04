@@ -91,7 +91,18 @@ def test_status_without_sources_says_not_yet(app):
     assert not at.exception
     assert any("MLFLOW_TRACKING_URI" in i.value for i in at.info)
     page = " ".join(m.value for m in at.markdown)
-    assert "DEPLOYMENTS_LOG" in page and "RETRAIN_RECORDS" in page and "GRAFANA_URL" in page
+    assert "DEPLOYMENTS_LOG" in page and "RETRAIN_RECORDS" in page
+    # No fixed Grafana link (the ops VM's address changes at each start): a pointer instead.
+    assert "Grafana on the team's ops VM" in page and "section 4.3" in page
+    assert not at.get("link_button")
+
+
+def test_status_links_grafana_when_a_url_is_set(app, monkeypatch):
+    monkeypatch.setenv("GRAFANA_URL", "https://grafana.example")
+    at = app().run()
+    assert not at.exception
+    [button] = at.get("link_button")
+    assert button.proto.url == "https://grafana.example"
 
 
 def test_status_summarises_the_deployment_without_the_actor(app, monkeypatch, tmp_path):
