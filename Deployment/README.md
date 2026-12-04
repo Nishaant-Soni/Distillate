@@ -391,4 +391,8 @@ gcloud run services update distillate-api --region us-east1 --project distillate
 gcloud run services update distillate-frontend --region us-east1 --project distillate-mlops --min-instances 0
 ```
 
-`deploy.sh` and `rollback.sh` keep these settings: they change the image, not the scaling.
+For `distillate-api`, `deploy.sh` and `rollback.sh` keep these settings: `deploy.sh` changes
+only the image (`gcloud run deploy --image`) and `rollback.sh` only moves traffic. The demo app
+is different: `frontend/deploy_frontend.sh` re-applies its `service.yaml` (`minScale: "0"`) with
+`gcloud run services replace`, so if the demo app is redeployed (`deploy_frontend.sh`), set its
+`min-instances` 1 again afterwards.
