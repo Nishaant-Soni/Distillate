@@ -337,6 +337,70 @@ the gate and promote_check pass), and the recorded Dec 2 run: breach → `check_
 
 ## 5. Costs and limits (Shivam)
 
-- The service scales to zero when idle (`min-instances` 0). Plan: one warm instance on Expo day.
-- TODO (Shivam): load-test results and the chosen `service.yaml` concurrency and max instances;
-  latency against the 50 ms target.
+Measured on Cloud Run (us-east1, 2 vCPU, 2 GiB) with Locust and the teacher's 2,000 H3 load
+comments, on a private copy of the service, never `distillate-api` itself. How to run it, and
+every number below: [loadtest/README.md](loadtest/README.md) and
+[loadtest/reports/](loadtest/reports/).
+
+**Latency against the 50 ms p95 target.** One comment per request, at 2/s on one instance;
+server time (`latency_ms`, tokenizing and scoring):
+
+| Model | p50 | p95 | p99 |
+|---|---|---|---|
+| **int8 DistilBERT (v3, the serving choice)** | 17 ms | **81 ms** | 110 ms |
+| v2 MiniLM | 25 ms | 128 ms | 183 ms |
+| v1 DistilBERT fp32 | 38 ms | 137 ms | 160 ms |
+
+- No model meets 50 ms, so the faster one that passes the gate serves: int8, at a measured p95
+  of 81 ms. The tail comes from long comments (truncated at 256 tokens); the median is 17 ms.
+- From a laptop in the US, network adds about 70 ms: int8's end-to-end p95 is about 180 ms.
+
+**Concurrency and max instances** ([deploy/service.yaml](deploy/service.yaml)):
+
+- **Concurrency 4.** One instance keeps up to 40 comments/s (p95 1.4 s; 30/s at p95 330 ms)
+  and tops out near 39/s. At concurrency 2 it topped out near 27/s, with higher latency at
+  every rate.
+- **Max instances 5.** In the scale run, 2 → 10 → 25 → 50 comments/s took the service from 1
+  to 2 to 5 instances, with no errors and p95 at most 267 ms (19,603 requests). Five instances
+  reach about 190 comments/s, far above the 10/s H3 comparison rate, and cap the cost.
+
+**Costs** (list prices, us-east1, checked against the Cloud Billing Catalog on Dec 3, 2026):
+
+- **Idle: $0.** `min-instances` 0, and with CPU throttling an instance is billed only while it
+  serves requests (request-based billing).
+- **Under load:** $0.000024 per vCPU-second and $0.0000025 per GiB-second while serving, plus
+  $0.40 per million requests (the first 2 million a month are free). Kept busy the whole time,
+  one instance would cost $5.70 per million comments, an upper bound.
+- **H3:** priced as an always-on instance like the teacher's GPU VM, the student costs **$4.00
+  per million comments** at 10/s against the teacher's **$30.00** (7.5×), with gate-set mean AUC
+  0.9841 against the stack teacher's 0.9822
+  ([loadtest/reports/h3_report.md](loadtest/reports/h3_report.md)).
+- **One warm instance** (`min-instances` 1) costs about $0.036 an hour while idle ($0.86 a day).
+
+**Limits:**
+
+- A comment is at most 10,000 characters (64 KB body) and is scored up to 256 tokens.
+- 12,000 requests a minute per caller (burst 200); requests time out after 30 s.
+- int8's scores differ slightly between Cloud Run instances: for 0.7% of comments a label's flag
+  can differ depending on which instance answers, and all of those are marked
+  `low_confidence` (model card section 10).
+- Retrains (section 4.5) register fp32 packages, which would serve at fp32's latency (p95
+  137 ms) until `quantize.py` runs in the retrain job.
+
+**Expo day (Shivam).** Keep one instance warm so the first visitor doesn't wait for a cold
+start, and scale back to zero after:
+
+```bash
+# Morning of the Expo
+gcloud run services update distillate-api --region us-east1 --project distillate-mlops --min-instances 1
+gcloud run services update distillate-frontend --region us-east1 --project distillate-mlops --min-instances 1
+# After the Expo
+gcloud run services update distillate-api --region us-east1 --project distillate-mlops --min-instances 0
+gcloud run services update distillate-frontend --region us-east1 --project distillate-mlops --min-instances 0
+```
+
+For `distillate-api`, `deploy.sh` and `rollback.sh` keep these settings: `deploy.sh` changes
+only the image (`gcloud run deploy --image`) and `rollback.sh` only moves traffic. The demo app
+is different: `frontend/deploy_frontend.sh` re-applies its `service.yaml` (`minScale: "0"`) with
+`gcloud run services replace`, so if the demo app is redeployed (`deploy_frontend.sh`), set its
+`min-instances` 1 again afterwards.
