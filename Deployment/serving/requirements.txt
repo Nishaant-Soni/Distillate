@@ -5,6 +5,9 @@ transformers==5.20.2     # AutoTokenizer only; no torch in the serving image
 tokenizers==0.23.3
 numpy==2.5.4
 fastapi==0.165.0
+# FastAPI's telemetry pulls this in unpinned; 1.46.0 (Dec 4, 2026) changed get_logger() and
+# breaks fastapi 0.165.0 on every request (TypeError). Keep it with fastapi when upgrading.
+opentelemetry-api==1.45.3
 starlette==1.10.0
 uvicorn==0.54.0
 prometheus-client==0.26.0
