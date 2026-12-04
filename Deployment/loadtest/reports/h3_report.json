@@ -1,0 +1,145 @@
+{
+  "what": "H3: cost per million comments, student against teacher, at the same rate",
+  "target_rate": 10.0,
+  "student": {
+    "model_version": "student-distilbert-mixed-5ep-20261112T210931Z-int8",
+    "machine": "Cloud Run, 2 vCPU, 2Gi, concurrency 4",
+    "per_instance": {
+      "sustainable_rate": 40,
+      "latency_at_sustainable_ms": {
+        "p50": 464.53,
+        "p95": 1435.4,
+        "p99": 1687.77
+      },
+      "server_latency_at_sustainable_ms": {
+        "p50": 14.32,
+        "p95": 70.72,
+        "p99": 88.43
+      },
+      "max_throughput": 38.856,
+      "achieved_at_sustainable": 38.067,
+      "price_per_hour": {
+        "instance_based": 0.144,
+        "request_based": 0.1908
+      },
+      "cost_per_million_comments": 1.0
+    },
+    "at_target_rate": {
+      "target_rate": 10.0,
+      "instances": 1,
+      "utilization": 0.25,
+      "cost_per_hour": 0.144,
+      "cost_per_million_comments": 4.0,
+      "cost_per_million_request_based_upper_bound": 5.7
+    },
+    "texts": {
+      "source": "H3 load: Civil drift comments, ids from h3_load_ids.csv",
+      "comments": 2000,
+      "chars": {
+        "mean": 299.9,
+        "p50": 197,
+        "p95": 957
+      }
+    }
+  },
+  "teacher": {
+    "model_version": "Qwen/Qwen3-4B-Instruct-2507@cdbee75f17c01a7cc42f958dc650907174af0554",
+    "machine": "Tesla T4 on n1-standard-4 (vLLM 0.31.0)",
+    "per_instance": {
+      "sustainable_rate": 6,
+      "latency_at_sustainable_s": {
+        "p50": 0.632,
+        "p95": 1.876,
+        "p99": 2.339
+      },
+      "max_throughput": 7.469,
+      "price_per_hour": 0.54,
+      "cost_per_million_comments": 25.0
+    },
+    "at_target_rate": {
+      "target_rate": 10,
+      "instances": 2,
+      "utilization": 0.8333,
+      "cost_per_hour": 1.08,
+      "cost_per_million_comments": 30.0
+    },
+    "texts": "Civil drift batches (civil_drift_ids.csv), seeded sample"
+  },
+  "cost_ratio_teacher_over_student": 7.5,
+  "throughput_ratio_student_over_teacher": 5.2,
+  "accuracy": {
+    "student": {
+      "arm": "distilbert-mixed-5ep",
+      "model_version": "student-distilbert-mixed-5ep-20261112T210931Z-int8",
+      "set": "gate set (63,978 rows, unweighted)",
+      "source": "Model-Pipeline/reports/student/int8/cross_platform.json (int8 scored on Cloud Run)",
+      "mean_auc": 0.9841,
+      "h2_mean_auc": 0.9377,
+      "int8": {
+        "model_version": "student-distilbert-mixed-5ep-20261112T210931Z-int8",
+        "validation_mean_auc_drop": 0.00011,
+        "note": "the accuracy above is int8's, scored on Cloud Run"
+      },
+      "fp32": {
+        "model_version": "student-distilbert-mixed-5ep-20261112T210931Z",
+        "mean_auc": 0.9845,
+        "h2_mean_auc": 0.9399
+      }
+    },
+    "teacher": {
+      "set": "gate subset (20,000 rows, weighted)",
+      "source": "docs/model_card.md section 3 (src/eval/metrics.py)",
+      "stack": {
+        "mean_auc": 0.9822,
+        "mean_pr_auc": 0.659
+      },
+      "raw_qwen": {
+        "mean_auc": 0.9588,
+        "mean_pr_auc": 0.475
+      }
+    },
+    "student_minus_stack_mean_auc": 0.0019,
+    "student_minus_raw_qwen_mean_auc": 0.0253
+  },
+  "price": {
+    "cloud_run": {
+      "checked": "2026-12-03",
+      "source": "https://cloud.google.com/run/pricing",
+      "instance_based": {
+        "vcpu_second": 1.8e-05,
+        "gib_second": 2e-06
+      },
+      "request_based": {
+        "vcpu_second": 2.4e-05,
+        "gib_second": 2.5e-06,
+        "per_million_requests": 0.4
+      }
+    },
+    "teacher": {
+      "per_hour": {
+        "gpu": 0.35,
+        "machine": 0.19,
+        "total": 0.54
+      },
+      "region": "us-east1",
+      "currency": "USD",
+      "gpu": "nvidia-tesla-t4",
+      "machine": "n1-standard-4",
+      "checked": "2026-11-19",
+      "source": "Cloud Billing Catalog API, Compute Engine SKUs (https://cloud.google.com/compute/gpus-pricing, https://cloud.google.com/compute/vm-instance-pricing)",
+      "skus": {
+        "gpu": "88B8-C3ED-03F0",
+        "vcpu": "2E27-4F75-95CD",
+        "ram": "6C71-E844-38BC"
+      }
+    }
+  },
+  "caveats": [
+    "The teacher was measured on a Kaggle T4 with the load generator on localhost (no network time); the student on Cloud Run over HTTPS from the load generator (network included), which favours the teacher.",
+    "The teacher's cost is raw Qwen's: the stack's TF-IDF part is negligible on a CPU. Its accuracy is quoted for the stack (what the student learned from) and raw Qwen.",
+    "Accuracy sets differ: the teacher on the weighted 20,000-row gate subset (an estimate for the full gate set), the student on the full gate set.",
+    "Both sides are priced as instances kept up at list price; free tiers, sustained-use and committed-use discounts are left out.",
+    "Cloud Run prices as checked on 2026-12-03 (https://cloud.google.com/run/pricing).",
+    "The student's sustainable rate is an offered rate: at 40/s one instance achieved 38.067/s (the rule asks for 95%), so max throughput (38.856/s) is a little below it. With margin: 30/s at p95 327.19 ms. Either way one instance serves the target rate."
+  ]
+}

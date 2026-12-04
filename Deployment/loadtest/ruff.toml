@@ -1,0 +1,10 @@
+# Ruff settings for Deployment/loadtest, as Deployment/serving (line length 100, same rules).
+line-length = 100
+target-version = "py312"
+exclude = [".venv", "results"]
+
+[lint]
+select = ["E", "F", "W", "I", "B"]
+
+[lint.isort]
+known-first-party = ["plan", "texts", "summarize", "h3_report", "locustfile", "remote_scores", "instance_variation"]

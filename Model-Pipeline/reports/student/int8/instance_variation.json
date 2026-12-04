@@ -1,0 +1,18 @@
+{
+  "what": "int8 v3 on Cloud Run: the same comment sent several times, answered by different instances (min 5 instances); scores and flags compared per comment",
+  "comments": 2000,
+  "repeats": 6,
+  "responses": 12000,
+  "source": "random sample of the Wikipedia gate set (seed 42); no text or ids recorded",
+  "comments_with_more_than_one_answer": 1500,
+  "max_distinct_answers_per_comment": 2,
+  "score_spread_per_comment": {
+    "median": 0.00011663128729403715,
+    "p99": 0.04676131007195891,
+    "max": 0.0802789753906284,
+    "share_over_0.01": 0.1405
+  },
+  "comments_with_a_label_flag_flip": 14,
+  "of_which_low_confidence_on_every_answer": 14,
+  "comments_with_overall_flag_flip": 4
+}

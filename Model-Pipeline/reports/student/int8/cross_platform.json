@@ -1,0 +1,65 @@
+{
+  "what": "int8 v1 (student-distilbert-mixed-5ep-20261112T210931Z-int8) scored on a Mac (ARM, the gate files of 2026-12-01) and on Cloud Run (x86, the serving image int8-1cd2048 via remote_scores.py, 2026-12-03), against fp32 v1",
+  "score_difference_mac_vs_cloud_run": {
+    "val": {
+      "comments": 21363,
+      "median": 1.8905244360212237e-05,
+      "p99": 0.021844989657402038,
+      "p999": 0.05068522137403488,
+      "max": 0.13000774383544922
+    },
+    "gate": {
+      "comments": 63978,
+      "median": 2.257854794152081e-05,
+      "p99": 0.0310339429974556,
+      "p999": 0.06056979370117177,
+      "max": 0.1335601806640625
+    },
+    "bias_eval": {
+      "comments": 21577,
+      "median": 6.671083974651992e-05,
+      "p99": 0.020515998154878617,
+      "p999": 0.04588715732097632,
+      "max": 0.12199831008911133
+    },
+    "h2_eval": {
+      "comments": 10000,
+      "median": 4.6677421778440475e-05,
+      "p99": 0.01821205586194997,
+      "p999": 0.04698592489957748,
+      "max": 0.10204559564590454
+    }
+  },
+  "mean_auc": {
+    "val": {
+      "fp32": 0.99368,
+      "int8_mac": 0.99358,
+      "int8_cloud_run": 0.9936
+    },
+    "gate": {
+      "fp32": 0.98445,
+      "int8_mac": 0.98417,
+      "int8_cloud_run": 0.98411
+    },
+    "h2_eval": {
+      "fp32": 0.93991,
+      "int8_mac": 0.93748,
+      "int8_cloud_run": 0.93766,
+      "labels": [
+        "toxicity",
+        "obscene",
+        "threat",
+        "insult",
+        "identity_attack"
+      ]
+    }
+  },
+  "determinism_on_cloud_run": {
+    "inputs": "deploy_tools.reference_texts() (50 neutral texts) x 40, up to 10 instances",
+    "responses": 2000,
+    "max_distinct_answers_per_text": 2,
+    "max_spread": 0.00398,
+    "max_diff_vs_mac_reference": 0.0038,
+    "note": "instances on different x86 CPUs run different int8 kernels; hence meta.json smoke_tolerance 0.01 (deploy_tools.py tolerance) instead of fp32's 1e-4"
+  }
+}

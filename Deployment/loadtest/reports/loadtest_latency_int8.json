@@ -1,0 +1,86 @@
+{
+  "what": "load test of the serving API on Cloud Run (Locust)",
+  "mode": "latency",
+  "service": "distillate-api-loadtest",
+  "region": "us-east1",
+  "started": "2026-12-04T02:55:09Z",
+  "cloud_run": {
+    "cpu": 2,
+    "memory": "2Gi",
+    "concurrency": 1,
+    "max_instances": 1
+  },
+  "model_version": "student-distilbert-mixed-5ep-20261112T210931Z-int8",
+  "image": "us-east1-docker.pkg.dev/distillate-mlops/distillate-images/distillate-api:int8-1cd2048",
+  "texts": {
+    "source": "H3 load: Civil drift comments, ids from h3_load_ids.csv",
+    "comments": 2000,
+    "chars": {
+      "mean": 299.9,
+      "p50": 197,
+      "p95": 957
+    }
+  },
+  "keeps_up_rule": {
+    "p95_s": 2.0,
+    "max_error_rate": 0.0,
+    "min_achieved_share": 0.95
+  },
+  "sustainable_rate": 2,
+  "stages": [
+    {
+      "stage": 0,
+      "offered_rate": 2,
+      "seconds": 300,
+      "full": {
+        "seconds": 300,
+        "sent": 600,
+        "ok": 600,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 2.0,
+        "client_ms": {
+          "p50": 88.94,
+          "p95": 181.83,
+          "p99": 222.67
+        },
+        "server_ms": {
+          "p50": 18.13,
+          "p95": 81.35,
+          "p99": 113.62
+        }
+      },
+      "steady": {
+        "seconds": 270.0,
+        "sent": 540,
+        "ok": 540,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 2.0,
+        "client_ms": {
+          "p50": 87.86,
+          "p95": 181.83,
+          "p99": 222.11
+        },
+        "server_ms": {
+          "p50": 17.48,
+          "p95": 81.2,
+          "p99": 110.02
+        },
+        "warmup_s": 30.0
+      },
+      "keeps_up": true,
+      "instances": {
+        "max_active": 1.0,
+        "max_total": 1.0
+      }
+    }
+  ],
+  "notes": [
+    "client_ms is measured by Locust from the load generator, network included; server_ms is the service's own latency_ms (tokenize + ONNX Runtime).",
+    "Each user paces itself at one request per second (constant_throughput), so the load is closed-loop with pacing rather than Poisson arrivals as in the teacher's run.",
+    "Steady-state numbers leave out each stage's first 30 s."
+  ]
+}

@@ -7,6 +7,7 @@ record goes through this module, so it can be unit-tested without GCP:
     previous                           the version rollback.sh --previous goes back to
     verify     --package DIR           every file against its SHA-256 in meta.json
     reference  --package DIR           make sure the package has reference_outputs.json
+    tolerance  --package DIR --default X   the smoke tolerance (meta.json smoke_tolerance or X)
     tag-url    --service-json F --tag T       the URL of a tagged Cloud Run revision
     find-tag   --service-json F --version N   the newest revision tag for model version N
     record     --log PATH ...           append to deployments.jsonl, the job summary and Slack
@@ -15,6 +16,13 @@ Reference outputs: the smoke test compares the live service with the package's o
 neutral inputs (no comment text, since packages are published). If the package already holds
 ``reference_outputs.json`` it is used as is; otherwise ``reference`` computes it with serving's
 own scorer (Deployment/serving/scorer.py) and writes it next to the package's files.
+
+Smoke tolerance: an fp32 package scores the same on any CPU, so the default (1e-4) holds. An
+int8 package doesn't: its integer kernels differ between ARM and x86, so reference outputs
+computed on a Mac differ from Cloud Run's by up to a few thousandths. Such a package names its
+own ``smoke_tolerance`` in meta.json (src/student/quantize.py, from a measured cross-platform
+difference); ``tolerance`` prints it. A value above MAX_SMOKE_TOLERANCE (or not a positive
+number) is rejected, so a package can't loosen its own smoke test past that.
 """
 
 from __future__ import annotations
@@ -34,6 +42,7 @@ from pathlib import Path
 from typing import Any
 
 LABELS = ("toxicity", "severe_toxicity", "obscene", "threat", "insult", "identity_attack")
+MAX_SMOKE_TOLERANCE = 0.02
 REFERENCE_FILE = "reference_outputs.json"
 REQUIRED = ("model.onnx", "tokenizer", "thresholds.json", "meta.json")
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -263,7 +272,8 @@ def build_entry(args: argparse.Namespace) -> dict[str, Any]:
                             f"{os.environ['GITHUB_RUN_ID']}")
     if args.smoke and Path(args.smoke).exists():
         smoke = json.loads(Path(args.smoke).read_text())
-        entry["smoke"] = {k: smoke.get(k) for k in ("passed", "n_inputs", "max_abs_diff")}
+        entry["smoke"] = {k: smoke.get(k)
+                          for k in ("passed", "n_inputs", "max_abs_diff", "tolerance")}
     return {k: v for k, v in entry.items() if v is not None}
 
 
@@ -384,6 +394,21 @@ def record(args: argparse.Namespace) -> dict[str, Any]:
 # CLI
 # ---------------------------------------------------------------------------
 
+def smoke_tolerance(folder: Path, default: float) -> float:
+    """The package's own smoke tolerance (meta.json ``smoke_tolerance``), else ``default``.
+    A value that isn't a number in (0, MAX_SMOKE_TOLERANCE] is an error, not a fallback: a
+    loose tolerance would let a wrong model pass the smoke test."""
+    meta = json.loads((folder / "meta.json").read_text())
+    value = meta.get("smoke_tolerance")
+    if value is None:
+        return default
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not 0 < value <= MAX_SMOKE_TOLERANCE:
+        raise DeployError(f"meta.json smoke_tolerance must be in (0, {MAX_SMOKE_TOLERANCE}], "
+                          f"not {value!r}")
+    return float(value)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -403,6 +428,10 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("reference")
     p.add_argument("--package", required=True)
+
+    p = sub.add_parser("tolerance")
+    p.add_argument("--package", required=True)
+    p.add_argument("--default", type=float, required=True)
 
     for name in ("tag-url", "find-tag"):
         p = sub.add_parser(name)
@@ -433,6 +462,8 @@ def main(argv: list[str] | None = None) -> int:
             reference, created = ensure_reference(Path(args.package))
             print(f"{REFERENCE_FILE}: {len(reference_pairs(reference)[0])} inputs "
                   f"({'computed with serving scorer.py' if created else 'from the package'})")
+        elif args.command == "tolerance":
+            print(smoke_tolerance(Path(args.package), args.default))
         elif args.command in ("tag-url", "find-tag"):
             service = json.loads(Path(args.service_json).read_text())
             print(tag_url(service, args.tag) if args.command == "tag-url"

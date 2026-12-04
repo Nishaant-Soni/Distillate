@@ -1,0 +1,380 @@
+{
+  "what": "load test of the serving API on Cloud Run (Locust)",
+  "mode": "sweep",
+  "service": "distillate-api-loadtest",
+  "region": "us-east1",
+  "started": "2026-12-04T04:19:34Z",
+  "cloud_run": {
+    "cpu": 2,
+    "memory": "2Gi",
+    "concurrency": 2,
+    "max_instances": 1
+  },
+  "model_version": "student-distilbert-mixed-5ep-20261112T210931Z-int8",
+  "image": "us-east1-docker.pkg.dev/distillate-mlops/distillate-images/distillate-api:int8-1cd2048",
+  "texts": {
+    "source": "H3 load: Civil drift comments, ids from h3_load_ids.csv",
+    "comments": 2000,
+    "chars": {
+      "mean": 299.9,
+      "p50": 197,
+      "p95": 957
+    }
+  },
+  "keeps_up_rule": {
+    "p95_s": 2.0,
+    "max_error_rate": 0.0,
+    "min_achieved_share": 0.95
+  },
+  "sustainable_rate": 30,
+  "stages": [
+    {
+      "stage": 0,
+      "offered_rate": 5,
+      "seconds": 120,
+      "full": {
+        "seconds": 120,
+        "sent": 600,
+        "ok": 600,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 5.0,
+        "client_ms": {
+          "p50": 135.4,
+          "p95": 315.69,
+          "p99": 440.41
+        },
+        "server_ms": {
+          "p50": 34.16,
+          "p95": 148.55,
+          "p99": 191.03
+        }
+      },
+      "steady": {
+        "seconds": 90.0,
+        "sent": 450,
+        "ok": 450,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 5.0,
+        "client_ms": {
+          "p50": 130.41,
+          "p95": 263.97,
+          "p99": 446.25
+        },
+        "server_ms": {
+          "p50": 31.93,
+          "p95": 120.37,
+          "p99": 176.49
+        },
+        "warmup_s": 30.0
+      },
+      "keeps_up": true,
+      "instances": {
+        "max_active": 1.0,
+        "max_total": 1.0
+      }
+    },
+    {
+      "stage": 1,
+      "offered_rate": 10,
+      "seconds": 120,
+      "full": {
+        "seconds": 120,
+        "sent": 1200,
+        "ok": 1200,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 10.0,
+        "client_ms": {
+          "p50": 165.62,
+          "p95": 333.07,
+          "p99": 415.79
+        },
+        "server_ms": {
+          "p50": 28.27,
+          "p95": 131.59,
+          "p99": 178.73
+        }
+      },
+      "steady": {
+        "seconds": 90.0,
+        "sent": 900,
+        "ok": 900,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 10.0,
+        "client_ms": {
+          "p50": 161.3,
+          "p95": 366.26,
+          "p99": 423.84
+        },
+        "server_ms": {
+          "p50": 28.36,
+          "p95": 132.58,
+          "p99": 179.42
+        },
+        "warmup_s": 30.0
+      },
+      "keeps_up": true,
+      "instances": {
+        "max_active": 1.0,
+        "max_total": 1.0
+      }
+    },
+    {
+      "stage": 2,
+      "offered_rate": 20,
+      "seconds": 120,
+      "full": {
+        "seconds": 120,
+        "sent": 2396,
+        "ok": 2396,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 19.967,
+        "client_ms": {
+          "p50": 209.25,
+          "p95": 677.71,
+          "p99": 1144.89
+        },
+        "server_ms": {
+          "p50": 25.6,
+          "p95": 105.01,
+          "p99": 137.84
+        }
+      },
+      "steady": {
+        "seconds": 90.0,
+        "sent": 1796,
+        "ok": 1796,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 19.956,
+        "client_ms": {
+          "p50": 188.5,
+          "p95": 698.28,
+          "p99": 1251.19
+        },
+        "server_ms": {
+          "p50": 26.35,
+          "p95": 109.15,
+          "p99": 137.84
+        },
+        "warmup_s": 30.0
+      },
+      "keeps_up": true,
+      "instances": {
+        "max_active": 1.0,
+        "max_total": 1.0
+      }
+    },
+    {
+      "stage": 3,
+      "offered_rate": 30,
+      "seconds": 120,
+      "full": {
+        "seconds": 120,
+        "sent": 3459,
+        "ok": 3459,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 28.825,
+        "client_ms": {
+          "p50": 653.02,
+          "p95": 1254.8,
+          "p99": 1513.58
+        },
+        "server_ms": {
+          "p50": 20.43,
+          "p95": 82.63,
+          "p99": 107.74
+        }
+      },
+      "steady": {
+        "seconds": 90.0,
+        "sent": 2659,
+        "ok": 2659,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 29.544,
+        "client_ms": {
+          "p50": 494.53,
+          "p95": 1111.85,
+          "p99": 1233.54
+        },
+        "server_ms": {
+          "p50": 19.96,
+          "p95": 79.67,
+          "p99": 104.75
+        },
+        "warmup_s": 30.0
+      },
+      "keeps_up": true,
+      "instances": {
+        "max_active": 1.0,
+        "max_total": 1.0
+      }
+    },
+    {
+      "stage": 4,
+      "offered_rate": 40,
+      "seconds": 120,
+      "full": {
+        "seconds": 120,
+        "sent": 2972,
+        "ok": 2972,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 24.767,
+        "client_ms": {
+          "p50": 1596.63,
+          "p95": 2229.22,
+          "p99": 2370.78
+        },
+        "server_ms": {
+          "p50": 24.01,
+          "p95": 96.53,
+          "p99": 124.71
+        }
+      },
+      "steady": {
+        "seconds": 90.0,
+        "sent": 2073,
+        "ok": 2073,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 23.033,
+        "client_ms": {
+          "p50": 1733.07,
+          "p95": 2272.72,
+          "p99": 2385.46
+        },
+        "server_ms": {
+          "p50": 25.31,
+          "p95": 100.95,
+          "p99": 126.76
+        },
+        "warmup_s": 30.0
+      },
+      "keeps_up": false,
+      "instances": {
+        "max_active": 1.0,
+        "max_total": 1.0
+      }
+    },
+    {
+      "stage": 5,
+      "offered_rate": 60,
+      "seconds": 120,
+      "full": {
+        "seconds": 120,
+        "sent": 3261,
+        "ok": 3261,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 27.175,
+        "client_ms": {
+          "p50": 2196.25,
+          "p95": 2826.61,
+          "p99": 3253.59
+        },
+        "server_ms": {
+          "p50": 21.42,
+          "p95": 87.84,
+          "p99": 113.8
+        }
+      },
+      "steady": {
+        "seconds": 90.0,
+        "sent": 2459,
+        "ok": 2459,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 27.322,
+        "client_ms": {
+          "p50": 2146.72,
+          "p95": 2802.23,
+          "p99": 3263.15
+        },
+        "server_ms": {
+          "p50": 21.02,
+          "p95": 86.24,
+          "p99": 114.43
+        },
+        "warmup_s": 30.0
+      },
+      "keeps_up": false,
+      "instances": {
+        "max_active": 1.0,
+        "max_total": 1.0
+      }
+    },
+    {
+      "stage": 6,
+      "offered_rate": 80,
+      "seconds": 120,
+      "full": {
+        "seconds": 120,
+        "sent": 3287,
+        "ok": 3287,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 27.392,
+        "client_ms": {
+          "p50": 2907.65,
+          "p95": 3713.4,
+          "p99": 3866.35
+        },
+        "server_ms": {
+          "p50": 21.28,
+          "p95": 86.71,
+          "p99": 113.78
+        }
+      },
+      "steady": {
+        "seconds": 90.0,
+        "sent": 2437,
+        "ok": 2437,
+        "errors": 0,
+        "error_rate": 0.0,
+        "errors_by_status": {},
+        "achieved_rate": 27.078,
+        "client_ms": {
+          "p50": 2899.73,
+          "p95": 3692.02,
+          "p99": 3852.47
+        },
+        "server_ms": {
+          "p50": 21.28,
+          "p95": 86.69,
+          "p99": 115.37
+        },
+        "warmup_s": 30.0
+      },
+      "keeps_up": false,
+      "instances": {
+        "max_active": 1.0,
+        "max_total": 1.0
+      }
+    }
+  ],
+  "notes": [
+    "client_ms is measured by Locust from the load generator, network included; server_ms is the service's own latency_ms (tokenize + ONNX Runtime).",
+    "Each user paces itself at one request per second (constant_throughput), so the load is closed-loop with pacing rather than Poisson arrivals as in the teacher's run.",
+    "Steady-state numbers leave out each stage's first 30 s."
+  ]
+}
