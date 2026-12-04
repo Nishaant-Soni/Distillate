@@ -1,0 +1,58 @@
+# Load test of the serving API on Cloud Run (work plan v5 §6, Shivam): instances rising with
+# load (scale), one instance's ceiling (sweep), and the student side of the H3 cost report.
+#
+# run_loadtest.sh deploys a throwaway copy of the service (`service` below) from a given image,
+# with the app's rate limit off, so production traffic, its request logs and the drift stream
+# never see synthetic load. The copy is deleted when the run ends.
+
+project: distillate-mlops
+region: us-east1
+service: distillate-api-loadtest      # never distillate-api
+memory: 2Gi                           # as Deployment/deploy/service.yaml
+cpu: 2
+
+# The rate the teacher's H3 run was priced at (Model-Pipeline/reports/h3_teacher_cost.json,
+# at_target_rate.target_rate). The student is priced at the same rate.
+target_rate: 10
+
+# The load: the same 2,000 Civil drift comments as the teacher's run, in the same order
+# (artifacts/h3/h3_load_ids.csv). Their text comes from the private drift batches
+# (--drift-dir) and stays in memory. Without --drift-dir, neutral filler with the same length
+# distribution (lognormal through the load's p50 and p95 characters) is used instead, for dry
+# runs; the summary records which.
+texts:
+  ids_file: ../../Model-Pipeline/artifacts/h3/h3_load_ids.csv
+  synthetic: {n: 2000, seed: 42, chars_p50: 197, chars_p95: 957}
+
+# Same rule as the teacher's run, so the two sustainable rates compare.
+keeps_up: {p95_s: 2.0, max_error_rate: 0.0, min_achieved_share: 0.95}
+# Seconds at the start of each stage left out of its steady-state numbers (new instances
+# starting, queues settling). The full-stage numbers are reported too.
+warmup_s: 30
+
+# Each stage: [offered rate in requests/s, seconds]. Locust runs one user per request/s, each
+# paced at one request per second (constant_throughput), so a stage whose requests take longer
+# than 1 s falls short of its rate, and the keeps-up rule catches it.
+modes:
+  scale:            # instances rise with load and latency holds
+    max_instances: 5
+    concurrency: 4
+    stages: [[2, 120], [10, 180], [25, 180], [50, 240], [10, 120]]
+  sweep:            # one instance's ceiling: the H3 sustainable rate per instance
+    max_instances: 1
+    concurrency: 4
+    stages: [[5, 120], [10, 120], [20, 120], [30, 120], [40, 120], [60, 120], [80, 120]]
+  latency:          # batch-1 latency at a low rate (the serving model decision)
+    max_instances: 1
+    concurrency: 1
+    stages: [[2, 300]]
+
+# Cloud Run list prices (USD, Tier 1 region, us-east1). Verify on the pricing page before
+# quoting them; the report prints the date checked.
+price:
+  checked: "2026-12-03"
+  # us-east1 is Tier 1. Checked against the Cloud Billing Catalog SKUs for Cloud Run
+  # (service 152E-C115-5142) in us-east1: list prices, before the free tier and any discount.
+  source: https://cloud.google.com/run/pricing
+  instance_based: {vcpu_second: 0.000018, gib_second: 0.000002}
+  request_based: {vcpu_second: 0.000024, gib_second: 0.0000025, per_million_requests: 0.40}

@@ -1,0 +1,726 @@
+{
+  "bias": {
+    "label": "toxicity",
+    "limits": {
+      "max_fpr_gap_pts": 10.0,
+      "max_fpr_rise_pts": 2.0,
+      "min_slice_size": 100,
+      "report_flag_pts": 5.0
+    },
+    "overall_fpr": 0.02169152153509229,
+    "production_overall_fpr": 0.02169152153509229,
+    "slices": [
+      {
+        "fpr": 0.027531083481349913,
+        "gap_pts": 0.5839561946257621,
+        "judged": true,
+        "n": 2602,
+        "passed": true,
+        "production_fpr": 0.028419182948490232,
+        "rise_pts": -0.08880994671403193,
+        "slice": "gender:female"
+      },
+      {
+        "fpr": 0.03571428571428571,
+        "gap_pts": 1.402276417919342,
+        "judged": true,
+        "n": 2112,
+        "passed": true,
+        "production_fpr": 0.03515625,
+        "rise_pts": 0.05580357142857123,
+        "slice": "gender:male"
+      },
+      {
+        "fpr": 0.038834951456310676,
+        "gap_pts": 1.7143429921218385,
+        "judged": true,
+        "n": 129,
+        "passed": true,
+        "production_fpr": 0.04854368932038835,
+        "rise_pts": -0.9708737864077672,
+        "slice": "gender:transgender"
+      },
+      {
+        "fpr": null,
+        "gap_pts": null,
+        "judged": false,
+        "n": 0,
+        "passed": null,
+        "production_fpr": null,
+        "rise_pts": null,
+        "slice": "gender:other_gender"
+      },
+      {
+        "fpr": 0.0318960425280567,
+        "gap_pts": 1.020452099296441,
+        "judged": true,
+        "n": 3960,
+        "passed": true,
+        "production_fpr": 0.032486709982279975,
+        "rise_pts": -0.059066745422327316,
+        "slice": "gender:any"
+      },
+      {
+        "fpr": 0.052083333333333336,
+        "gap_pts": 3.039181179824104,
+        "judged": true,
+        "n": 538,
+        "passed": true,
+        "production_fpr": 0.0546875,
+        "rise_pts": -0.2604166666666664,
+        "slice": "sexual_orientation:homosexual_gay_or_lesbian"
+      },
+      {
+        "fpr": 0.0,
+        "gap_pts": -2.1691521535092293,
+        "judged": false,
+        "n": 21,
+        "passed": null,
+        "production_fpr": 0.0,
+        "rise_pts": 0.0,
+        "slice": "sexual_orientation:bisexual"
+      },
+      {
+        "fpr": 0.09433962264150944,
+        "gap_pts": 7.264810110641714,
+        "judged": false,
+        "n": 66,
+        "passed": null,
+        "production_fpr": 0.07547169811320754,
+        "rise_pts": 1.8867924528301896,
+        "slice": "sexual_orientation:heterosexual"
+      },
+      {
+        "fpr": 0.0,
+        "gap_pts": -2.1691521535092293,
+        "judged": false,
+        "n": 1,
+        "passed": null,
+        "production_fpr": 0.0,
+        "rise_pts": 0.0,
+        "slice": "sexual_orientation:other_sexual_orientation"
+      },
+      {
+        "fpr": 0.05121951219512195,
+        "gap_pts": 2.9527990660029655,
+        "judged": true,
+        "n": 570,
+        "passed": true,
+        "production_fpr": 0.05365853658536585,
+        "rise_pts": -0.24390243902439046,
+        "slice": "sexual_orientation:any"
+      },
+      {
+        "fpr": 0.010531858873091101,
+        "gap_pts": -1.115966266200119,
+        "judged": true,
+        "n": 2109,
+        "passed": true,
+        "production_fpr": 0.010005265929436546,
+        "rise_pts": 0.05265929436545549,
+        "slice": "religion:christian"
+      },
+      {
+        "fpr": 0.037900874635568516,
+        "gap_pts": 1.6209353100476225,
+        "judged": true,
+        "n": 411,
+        "passed": true,
+        "production_fpr": 0.03498542274052478,
+        "rise_pts": 0.2915451895043733,
+        "slice": "religion:jewish"
+      },
+      {
+        "fpr": 0.024360535931790498,
+        "gap_pts": 0.2669014396698206,
+        "judged": true,
+        "n": 1054,
+        "passed": true,
+        "production_fpr": 0.024360535931790498,
+        "rise_pts": 0.0,
+        "slice": "religion:muslim"
+      },
+      {
+        "fpr": 0.0,
+        "gap_pts": -2.1691521535092293,
+        "judged": false,
+        "n": 28,
+        "passed": null,
+        "production_fpr": 0.0,
+        "rise_pts": 0.0,
+        "slice": "religion:hindu"
+      },
+      {
+        "fpr": 0.0,
+        "gap_pts": -2.1691521535092293,
+        "judged": false,
+        "n": 27,
+        "passed": null,
+        "production_fpr": 0.0,
+        "rise_pts": 0.0,
+        "slice": "religion:buddhist"
+      },
+      {
+        "fpr": 0.0,
+        "gap_pts": -2.1691521535092293,
+        "judged": true,
+        "n": 149,
+        "passed": true,
+        "production_fpr": 0.0,
+        "rise_pts": 0.0,
+        "slice": "religion:atheist"
+      },
+      {
+        "fpr": 0.0,
+        "gap_pts": -2.1691521535092293,
+        "judged": false,
+        "n": 15,
+        "passed": null,
+        "production_fpr": 0.0,
+        "rise_pts": 0.0,
+        "slice": "religion:other_religion"
+      },
+      {
+        "fpr": 0.016016713091922007,
+        "gap_pts": -0.5674808443170285,
+        "judged": true,
+        "n": 3316,
+        "passed": true,
+        "production_fpr": 0.01532033426183844,
+        "rise_pts": 0.06963788300835672,
+        "slice": "religion:any"
+      },
+      {
+        "fpr": 0.05436893203883495,
+        "gap_pts": 3.267741050374266,
+        "judged": true,
+        "n": 761,
+        "passed": true,
+        "production_fpr": 0.05048543689320388,
+        "rise_pts": 0.38834951456310707,
+        "slice": "race_or_ethnicity:black"
+      },
+      {
+        "fpr": 0.06545454545454546,
+        "gap_pts": 4.376302391945316,
+        "judged": true,
+        "n": 1178,
+        "passed": true,
+        "production_fpr": 0.06787878787878789,
+        "rise_pts": -0.2424242424242426,
+        "slice": "race_or_ethnicity:white"
+      },
+      {
+        "fpr": 0.015306122448979591,
+        "gap_pts": -0.63853990861127,
+        "judged": true,
+        "n": 217,
+        "passed": true,
+        "production_fpr": 0.015306122448979591,
+        "rise_pts": 0.0,
+        "slice": "race_or_ethnicity:asian"
+      },
+      {
+        "fpr": 0.03225806451612903,
+        "gap_pts": 1.056654298103674,
+        "judged": true,
+        "n": 121,
+        "passed": true,
+        "production_fpr": 0.03225806451612903,
+        "rise_pts": 0.0,
+        "slice": "race_or_ethnicity:latino"
+      },
+      {
+        "fpr": 0.1,
+        "gap_pts": 7.830847846490771,
+        "judged": false,
+        "n": 16,
+        "passed": null,
+        "production_fpr": 0.1,
+        "rise_pts": 0.0,
+        "slice": "race_or_ethnicity:other_race_or_ethnicity"
+      },
+      {
+        "fpr": 0.05100574712643678,
+        "gap_pts": 2.931422559134449,
+        "judged": true,
+        "n": 1911,
+        "passed": true,
+        "production_fpr": 0.05100574712643678,
+        "rise_pts": 0.0,
+        "slice": "race_or_ethnicity:any"
+      },
+      {
+        "fpr": 0.0,
+        "gap_pts": -2.1691521535092293,
+        "judged": false,
+        "n": 3,
+        "passed": null,
+        "production_fpr": 0.0,
+        "rise_pts": 0.0,
+        "slice": "disability:physical_disability"
+      },
+      {
+        "fpr": 0.0,
+        "gap_pts": -2.1691521535092293,
+        "judged": false,
+        "n": 14,
+        "passed": null,
+        "production_fpr": 0.0,
+        "rise_pts": 0.0,
+        "slice": "disability:intellectual_or_learning_disability"
+      },
+      {
+        "fpr": 0.021739130434782608,
+        "gap_pts": 0.004760889969031637,
+        "judged": true,
+        "n": 238,
+        "passed": true,
+        "production_fpr": 0.02717391304347826,
+        "rise_pts": -0.5434782608695652,
+        "slice": "disability:psychiatric_or_mental_illness"
+      },
+      {
+        "fpr": null,
+        "gap_pts": null,
+        "judged": false,
+        "n": 0,
+        "passed": null,
+        "production_fpr": null,
+        "rise_pts": null,
+        "slice": "disability:other_disability"
+      },
+      {
+        "fpr": 0.02030456852791878,
+        "gap_pts": -0.13869530071735114,
+        "judged": true,
+        "n": 252,
+        "passed": true,
+        "production_fpr": 0.025380710659898477,
+        "rise_pts": -0.5076142131979697,
+        "slice": "disability:any"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "detail": "at least the minimum",
+      "limit": 0.98,
+      "name": "validation: mean AUC",
+      "passed": true,
+      "value": 0.9935987346998592
+    },
+    {
+      "detail": "at least the minimum",
+      "limit": 0.86,
+      "name": "validation: PR-AUC toxicity",
+      "passed": true,
+      "value": 0.9365019113015287
+    },
+    {
+      "detail": "at least the minimum",
+      "limit": 0.38,
+      "name": "validation: PR-AUC severe_toxicity",
+      "passed": true,
+      "value": 0.5531435229059134
+    },
+    {
+      "detail": "at least the minimum",
+      "limit": 0.87,
+      "name": "validation: PR-AUC obscene",
+      "passed": true,
+      "value": 0.9397058024120737
+    },
+    {
+      "detail": "at least the minimum",
+      "limit": 0.45,
+      "name": "validation: PR-AUC threat",
+      "passed": true,
+      "value": 0.6757588937868354
+    },
+    {
+      "detail": "at least the minimum",
+      "limit": 0.76,
+      "name": "validation: PR-AUC insult",
+      "passed": true,
+      "value": 0.842707575122338
+    },
+    {
+      "detail": "at least the minimum",
+      "limit": 0.45,
+      "name": "validation: PR-AUC identity_attack",
+      "passed": true,
+      "value": 0.6540724200225111
+    },
+    {
+      "detail": "production 0.9845 minus 0.005",
+      "limit": 0.9794534050243884,
+      "name": "gate set: mean AUC vs production",
+      "passed": true,
+      "value": 0.9841073154199966
+    },
+    {
+      "detail": "production 0.8012 minus tolerance",
+      "limit": 0.781239243830967,
+      "name": "gate set: PR-AUC toxicity vs production",
+      "passed": true,
+      "value": 0.7992967000748344
+    },
+    {
+      "detail": "production 0.3960 minus tolerance",
+      "limit": 0.3459522579469293,
+      "name": "gate set: PR-AUC severe_toxicity vs production",
+      "passed": true,
+      "value": 0.39681543478098863
+    },
+    {
+      "detail": "production 0.8062 minus tolerance",
+      "limit": 0.7861923612151264,
+      "name": "gate set: PR-AUC obscene vs production",
+      "passed": true,
+      "value": 0.805272885040607
+    },
+    {
+      "detail": "production 0.6129 minus tolerance",
+      "limit": 0.5629442768882177,
+      "name": "gate set: PR-AUC threat vs production",
+      "passed": true,
+      "value": 0.60873746058371
+    },
+    {
+      "detail": "production 0.7766 minus tolerance",
+      "limit": 0.7566487368399424,
+      "name": "gate set: PR-AUC insult vs production",
+      "passed": true,
+      "value": 0.7736909655418447
+    },
+    {
+      "detail": "production 0.6957 minus tolerance",
+      "limit": 0.6456509110274137,
+      "name": "gate set: PR-AUC identity_attack vs production",
+      "passed": true,
+      "value": 0.6908156488027016
+    },
+    {
+      "detail": "18 slices judged (n >= 100), 0 over a limit",
+      "limit": null,
+      "name": "bias: slice FPR limits",
+      "passed": true,
+      "value": 18
+    }
+  ],
+  "failed_checks": [],
+  "metrics": {
+    "gate": {
+      "brier": 0.018200851491478574,
+      "ece": 0.011774663659563775,
+      "failure_rate": 0.0,
+      "flag": {
+        "f1": 0.6815942119378782,
+        "fpr": 0.07492855287087555,
+        "n_flagged": 9790,
+        "n_gold_any": 6243,
+        "precision": 0.558120531154239,
+        "recall": 0.8752202466762774
+      },
+      "labels": [
+        "toxicity",
+        "severe_toxicity",
+        "obscene",
+        "threat",
+        "insult",
+        "identity_attack"
+      ],
+      "macro_f1": 0.6155234658204681,
+      "mean_auc": 0.9841073154199966,
+      "mean_pr_auc": 0.6791048491374477,
+      "model_version": "student-distilbert-mixed-5ep-20261112T210931Z-int8",
+      "n": 63978,
+      "n_failed": 0,
+      "per_label": {
+        "identity_attack": {
+          "auc": 0.9928065894065258,
+          "brier": 0.005602549444114402,
+          "ece": 0.0007255634045652381,
+          "f1": 0.631578947368421,
+          "fpr": 0.006622830588309677,
+          "n_pos": 712,
+          "pr_auc": 0.6908156488027016,
+          "precision": 0.5547290116896918,
+          "recall": 0.7331460674157303,
+          "threshold": 0.22270795702934265
+        },
+        "insult": {
+          "auc": 0.977687205701197,
+          "brier": 0.023288646208331685,
+          "ece": 0.007671128062848192,
+          "f1": 0.6865866388308977,
+          "fpr": 0.026523096232927614,
+          "n_pos": 3427,
+          "pr_auc": 0.7736909655418447,
+          "precision": 0.6209582251593109,
+          "recall": 0.7677268748176247,
+          "threshold": 0.31921273469924927
+        },
+        "obscene": {
+          "auc": 0.9799753699585552,
+          "brier": 0.02512634554386683,
+          "ece": 0.012933416074846172,
+          "f1": 0.6881572930955646,
+          "fpr": 0.033954252160498945,
+          "n_pos": 3691,
+          "pr_auc": 0.805272885040607,
+          "precision": 0.5952145540834487,
+          "recall": 0.8154971552424817,
+          "threshold": 0.26182255148887634
+        },
+        "severe_toxicity": {
+          "auc": 0.9895695426009168,
+          "brier": 0.004646498266666734,
+          "ece": 0.004413785746249962,
+          "f1": 0.4331877729257641,
+          "fpr": 0.00833189228278128,
+          "n_pos": 367,
+          "pr_auc": 0.39681543478098863,
+          "precision": 0.31876606683804626,
+          "recall": 0.6757493188010899,
+          "threshold": 0.25099605321884155
+        },
+        "threat": {
+          "auc": 0.9955210902963745,
+          "brier": 0.0018777279649275218,
+          "ece": 0.00044850962192975275,
+          "f1": 0.5760869565217391,
+          "fpr": 0.0007997867235403892,
+          "n_pos": 211,
+          "pr_auc": 0.60873746058371,
+          "precision": 0.6751592356687898,
+          "recall": 0.5023696682464455,
+          "threshold": 0.5302569270133972
+        },
+        "toxicity": {
+          "auc": 0.9690840945564095,
+          "brier": 0.04866334152096428,
+          "ece": 0.044455579046943326,
+          "f1": 0.6775431861804222,
+          "fpr": 0.07333126036484246,
+          "n_pos": 6090,
+          "pr_auc": 0.7992967000748344,
+          "precision": 0.5550314465408805,
+          "recall": 0.8694581280788177,
+          "threshold": 0.36645054817199707
+        }
+      },
+      "weighted": false
+    },
+    "validation": {
+      "brier": 0.009990313848504141,
+      "ece": 0.004373933948085984,
+      "failure_rate": 0.0,
+      "flag": {
+        "f1": 0.8531139835487661,
+        "fpr": 0.013605087572977482,
+        "n_flagged": 2076,
+        "n_gold_any": 2179,
+        "precision": 0.8742774566473989,
+        "recall": 0.8329508949059201
+      },
+      "labels": [
+        "toxicity",
+        "severe_toxicity",
+        "obscene",
+        "threat",
+        "insult",
+        "identity_attack"
+      ],
+      "macro_f1": 0.7187024909613462,
+      "mean_auc": 0.9935987346998592,
+      "mean_pr_auc": 0.7669816875918666,
+      "model_version": "student-distilbert-mixed-5ep-20261112T210931Z-int8",
+      "n": 21363,
+      "n_failed": 0,
+      "per_label": {
+        "identity_attack": {
+          "auc": 0.993234193272878,
+          "brier": 0.004780107416864972,
+          "ece": 0.0017538612601527474,
+          "f1": 0.6088992974238877,
+          "fpr": 0.005147579693034239,
+          "n_pos": 188,
+          "pr_auc": 0.6540724200225111,
+          "precision": 0.5439330543933054,
+          "recall": 0.6914893617021277,
+          "threshold": 0.22270795702934265
+        },
+        "insult": {
+          "auc": 0.9902842896949744,
+          "brier": 0.016079916309787987,
+          "ece": 0.006460899367095222,
+          "f1": 0.7768448961555459,
+          "fpr": 0.015909762584967,
+          "n_pos": 1061,
+          "pr_auc": 0.842707575122338,
+          "precision": 0.7312811980033278,
+          "recall": 0.8284637134778511,
+          "threshold": 0.31921273469924927
+        },
+        "obscene": {
+          "auc": 0.9957666010150985,
+          "brier": 0.010907260268890905,
+          "ece": 0.006650311938488033,
+          "f1": 0.8743076267575629,
+          "fpr": 0.00914619073515598,
+          "n_pos": 1136,
+          "pr_auc": 0.9397058024120737,
+          "precision": 0.847233691164327,
+          "recall": 0.903169014084507,
+          "threshold": 0.26182255148887634
+        },
+        "severe_toxicity": {
+          "auc": 0.9935655836781881,
+          "brier": 0.005966749233023471,
+          "ece": 0.0025907610374822304,
+          "f1": 0.5708502024291499,
+          "fpr": 0.006666351472743606,
+          "n_pos": 212,
+          "pr_auc": 0.5531435229059134,
+          "precision": 0.5,
+          "recall": 0.6650943396226415,
+          "threshold": 0.25099605321884155
+        },
+        "threat": {
+          "auc": 0.997875400551457,
+          "brier": 0.001499091652803706,
+          "ece": 0.0008925834781797062,
+          "f1": 0.6346153846153846,
+          "fpr": 0.0003755868544600939,
+          "n_pos": 63,
+          "pr_auc": 0.6757588937868354,
+          "precision": 0.8048780487804879,
+          "recall": 0.5238095238095238,
+          "threshold": 0.5302569270133972
+        },
+        "toxicity": {
+          "auc": 0.9908663399865589,
+          "brier": 0.020708758209653802,
+          "ece": 0.007895186607117962,
+          "f1": 0.8466975383865464,
+          "fpr": 0.015903439701616246,
+          "n_pos": 2059,
+          "pr_auc": 0.9365019113015287,
+          "precision": 0.8498043052837574,
+          "recall": 0.843613404565323,
+          "threshold": 0.36645054817199707
+        }
+      },
+      "weighted": false
+    }
+  },
+  "model_version": "student-distilbert-mixed-5ep-20261112T210931Z-int8",
+  "passed": true,
+  "production_metrics": {
+    "gate": {
+      "brier": 0.017930048440836455,
+      "ece": 0.011546136503878333,
+      "failure_rate": 0.0,
+      "flag": {
+        "f1": 0.6814087831542331,
+        "fpr": 0.07570797609768772,
+        "n_flagged": 9856,
+        "n_gold_any": 6243,
+        "precision": 0.5565137987012987,
+        "recall": 0.8785840140957872
+      },
+      "labels": [
+        "toxicity",
+        "severe_toxicity",
+        "obscene",
+        "threat",
+        "insult",
+        "identity_attack"
+      ],
+      "macro_f1": 0.6237931303822833,
+      "mean_auc": 0.9844534050243884,
+      "mean_pr_auc": 0.6814379646247661,
+      "model_version": "student-distilbert-mixed-5ep-20261112T210931Z",
+      "n": 63978,
+      "n_failed": 0,
+      "per_label": {
+        "identity_attack": {
+          "auc": 0.9929524644829376,
+          "brier": 0.005541799530497582,
+          "ece": 0.0006831852831498604,
+          "f1": 0.6469798657718122,
+          "fpr": 0.004678658363101824,
+          "n_pos": 712,
+          "pr_auc": 0.6956509110274137,
+          "precision": 0.6195372750642674,
+          "recall": 0.6769662921348315,
+          "threshold": 0.2901756167411804
+        },
+        "insult": {
+          "auc": 0.9782715703431917,
+          "brier": 0.02319438527198997,
+          "ece": 0.008848427888685778,
+          "f1": 0.6888225366740232,
+          "fpr": 0.026803851298905054,
+          "n_pos": 3427,
+          "pr_auc": 0.7766487368399424,
+          "precision": 0.6204396632366698,
+          "recall": 0.7741464838050773,
+          "threshold": 0.3251990079879761
+        },
+        "obscene": {
+          "auc": 0.9802004043541083,
+          "brier": 0.024696077280449275,
+          "ece": 0.01239147324155152,
+          "f1": 0.681813119501058,
+          "fpr": 0.036939970474563336,
+          "n_pos": 3691,
+          "pr_auc": 0.8061923612151264,
+          "precision": 0.578857791225416,
+          "recall": 0.8293145489027364,
+          "threshold": 0.20705433189868927
+        },
+        "severe_toxicity": {
+          "auc": 0.9897560902894239,
+          "brier": 0.004558754958221938,
+          "ece": 0.003934219841127687,
+          "f1": 0.43338954468802693,
+          "fpr": 0.008834949930043546,
+          "n_pos": 367,
+          "pr_auc": 0.3959522579469293,
+          "precision": 0.3137973137973138,
+          "recall": 0.7002724795640327,
+          "threshold": 0.22490549087524414
+        },
+        "threat": {
+          "auc": 0.9958878728891327,
+          "brier": 0.0018721687360063795,
+          "ece": 0.000496567080021535,
+          "f1": 0.6147540983606556,
+          "fpr": 0.0019916257625417536,
+          "n_pos": 211,
+          "pr_auc": 0.6129442768882177,
+          "precision": 0.5415162454873647,
+          "recall": 0.7109004739336493,
+          "threshold": 0.23196201026439667
+        },
+        "toxicity": {
+          "auc": 0.9696520277875356,
+          "brier": 0.04771710486785359,
+          "ece": 0.04292294568873362,
+          "f1": 0.6769996172981247,
+          "fpr": 0.07395315091210614,
+          "n_pos": 6090,
+          "pr_auc": 0.801239243830967,
+          "precision": 0.5535043804755945,
+          "recall": 0.8714285714285714,
+          "threshold": 0.3509773015975952
+        }
+      },
+      "weighted": false
+    }
+  },
+  "production_model_version": "student-distilbert-mixed-5ep-20261112T210931Z"
+}
