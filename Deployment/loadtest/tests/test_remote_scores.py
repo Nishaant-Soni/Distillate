@@ -29,3 +29,24 @@ def test_frame_keeps_order_and_has_no_text():
 def test_mixed_model_versions_fail():
     with pytest.raises(RuntimeError, match="more than one model"):
         remote_scores.score_frame(FakeClient(("a", "b")), [1, 2], ["x", "yy"], threads=2)
+
+
+def test_instance_variation_summary():
+    np = pytest.importorskip("numpy")
+    import instance_variation as iv
+
+    def ans(score, flagged, low):
+        scores = {lab: 0.0 for lab in remote_scores.LABELS}
+        scores["toxicity"] = score
+        flags = {lab: False for lab in remote_scores.LABELS}
+        flags["toxicity"] = flagged
+        return {"scores": scores, "flagged": flags, "flag": flagged, "low_confidence": low}
+
+    s = iv.summarize({0: [ans(0.1, False, False)] * 3,
+                      1: [ans(0.50, True, True), ans(0.48, False, True)]})
+    assert s["comments_with_more_than_one_answer"] == 1
+    assert s["score_spread_per_comment"]["max"] == pytest.approx(0.02)
+    assert s["comments_with_a_label_flag_flip"] == 1
+    assert s["of_which_low_confidence_on_every_answer"] == 1
+    assert s["comments_with_overall_flag_flip"] == 1
+    assert np is not None

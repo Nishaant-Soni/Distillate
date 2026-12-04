@@ -7,4 +7,4 @@ exclude = [".venv", "results"]
 select = ["E", "F", "W", "I", "B"]
 
 [lint.isort]
-known-first-party = ["plan", "texts", "summarize", "h3_report", "locustfile", "remote_scores"]
+known-first-party = ["plan", "texts", "summarize", "h3_report", "locustfile", "remote_scores", "instance_variation"]

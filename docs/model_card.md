@@ -35,7 +35,8 @@
   `alpha * BCE(gold) + (1 - alpha) * T^2 * BCE(soft)`, with alpha = 0.343 and T = 3.71
   (tuned, section 4).
 - **Serving format:** ONNX behind FastAPI on Cloud Run (section 13). v1 serves the fp32 export;
-  an int8 package is the planned latency lever and doesn't exist yet.
+  its int8 package (v3, `@staging`, `src/student/quantize.py`) is the chosen serving model and
+  passed the gate (section 13).
 - **Package contents:** `model.onnx`, `tokenizer/`, `thresholds.json`, `meta.json` (model
   version, training-data DVC hash, alpha, temperature, teacher_version,
   teacher_model_version, prompt_version, stack_sha256).
@@ -165,7 +166,7 @@ Per label, AUC / PR-AUC:
 
 ### Serving cost (H3)
 
-H3 compares serving the teacher with serving the student at the same request rate. This is the teacher's half: raw Qwen with the P2 zero-shot prompt (`p2-zs-v2b`), as labeling ran it. The stack's TF-IDF part costs almost nothing on a CPU, so the teacher's cost is Qwen's. The student's half, and the cost ratio next to the accuracy difference, are in Shivam's H3 report. Source: `Model-Pipeline/reports/h3_teacher_cost.json`, built by `python -m src.teacher.h3_cost` from the two Kaggle sessions in `Model-Pipeline/artifacts/h3/` (notebook `Model-Pipeline/kaggle/20_teacher_cost_and_presets.ipynb`, code commit `5daa102`).
+H3 compares serving the teacher with serving the student at the same request rate. This is the teacher's half: raw Qwen with the P2 zero-shot prompt (`p2-zs-v2b`), as labeling ran it. The stack's TF-IDF part costs almost nothing on a CPU, so the teacher's cost is Qwen's. The student's half, and the cost ratio next to the accuracy difference, are in Shivam's H3 report (`Deployment/loadtest/reports/h3_report.md`; section 13): at 10 comments/s the int8 student costs **$4.00** per million comments on one Cloud Run instance against the teacher's $30.00 (7.5×), with a gate-set mean AUC of 0.9841 against the stack's 0.9822. Source: `Model-Pipeline/reports/h3_teacher_cost.json`, built by `python -m src.teacher.h3_cost` from the two Kaggle sessions in `Model-Pipeline/artifacts/h3/` (notebook `Model-Pipeline/kaggle/20_teacher_cost_and_presets.ipynb`, code commit `5daa102`).
 
 **How it was measured.**
 * **Server:** vLLM 0.31.0's OpenAI-compatible server on one T4, with labeling's engine settings (fp16, maximum length 3,072, prefix caching, 20 log-probabilities, seed 42). One request is one comment's six prompts.
@@ -613,6 +614,18 @@ identity-term comments) chosen on a held-out slice, not on the bias set.
 - **Rare labels:** threat and identity_attack have few positives, so their metrics are noisy.
 - **Teacher dependence:** the soft labels blend a gold-trained TF-IDF model with Qwen, so they
   carry gold-label information; bias in either can pass into the student.
+- **int8 scores depend on the CPU:** ONNX Runtime's int8 kernels differ by processor, and
+  Cloud Run's instances run on more than one kind. Sending 2,000 gate comments 6 times each to
+  the int8 service (at least 5 instances), 75% got two different answers; the spread per
+  comment was median 0.0001, p99 0.047, max 0.08. A label's flag flipped between answers for
+  14 comments (0.7%), all of them marked `low_confidence` on every answer; the overall flag
+  flipped for 4 (0.2%). Ranking quality isn't affected (gate-set mean AUC 0.9841 scored on
+  Cloud Run, 0.9842 on a Mac). Source: `Model-Pipeline/reports/student/int8/`
+  (`instance_variation.json`, `cross_platform.json`).
+- **Retrains are fp32:** `retrain_dag` trains and registers v1's recipe unquantized, so a
+  retrain that wins promotion would serve at fp32's latency (p95 137 ms rather than 81 ms) and
+  be compared against int8's scores. Running `quantize.py` in the retrain job before the gate
+  closes this; not done in Phase 3.
 
 ## 11. License lineage
 
@@ -645,8 +658,8 @@ with a largest score difference of 0.0 from the package's own outputs.
 
 **The service** (`Deployment/serving`, `Deployment/deploy/service.yaml`):
 
-- FastAPI over ONNX Runtime, serving the registered package unchanged: the fp32 ONNX export
-  (no int8 package exists yet). One comment is scored at a time, truncated at the package's
+- FastAPI over ONNX Runtime, serving the registered package unchanged: v1's fp32 ONNX export
+  (the int8 package, v3, is registered but not deployed yet). One comment is scored at a time, truncated at the package's
   `max_length` (256 tokens), with the same tokenizer and sigmoid as the pipeline's
   `predict_onnx_logits`, so the service's scores equal the package's.
 - `POST /predict` returns `scores`, `flagged`, `flag`, `low_confidence` (section 2),
@@ -706,6 +719,30 @@ time on Cloud Run's 2 vCPUs (about 360 to 380 ms) is well above Phase 2's measur
 Kaggle's CPU (p95 144 ms at 256 tokens, section 4). The 50 ms p95 budget is not met. The
 student load test gives the real p95 and throughput; int8 is the first lever (section 4).
 
+**Serving model decision and load test (Dec 3-4, 2026; Shivam).** Measured on Cloud Run
+(2 vCPU, 2 GiB, us-east1) with the teacher's 2,000 H3 load comments, on a private copy of the
+service (`Deployment/loadtest`, reports in `Deployment/loadtest/reports/`). Batch 1 at 2/s on
+one instance, server time (`latency_ms`):
+
+| Model | p50 | p95 | p99 | Gate |
+|---|---|---|---|---|
+| **int8 DistilBERT (v1 quantized, registered as v3)** | 17 ms | **81 ms** | 110 ms | passed, on scores from Cloud Run |
+| v2 MiniLM (fp32) | 25 ms | 128 ms | 183 ms | passed (Phase 2) |
+| v1 DistilBERT (fp32, serving now) | 38 ms | 137 ms | 160 ms | production |
+
+- **Choice: int8.** Neither candidate meets 50 ms, so the faster one that passes the gate is
+  chosen, with its measured p95 of 81 ms. Its validation mean AUC is 0.00011 below fp32's
+  (limit 0.002). Because int8 scores depend on the CPU (section 10), its gate ran on
+  predictions scored by the serving image on Cloud Run: gate-set mean AUC 0.9841 against
+  v1's 0.9845 (limit 0.9795), every per-label PR-AUC within tolerance, no bias slice over a
+  limit (`Model-Pipeline/reports/student/int8/gate_report_cloud_run.md`). H2 mean AUC 0.9377
+  against fp32's 0.9399.
+- **One instance** (concurrency 4): keeps up to 40 comments/s and tops out near 39/s; at
+  concurrency 2 it tops out near 27/s. **Scaling:** from 2 to 50 comments/s the service went
+  from 1 to 5 instances with no errors and p95 at most 267 ms (network included). `service.yaml`
+  keeps concurrency 4 and at most 5 instances.
+- **Smoke test:** the int8 package names `smoke_tolerance` 0.01 (step 5 above).
+
 **Demo** (`Deployment/frontend`, Cloud Run service `distillate-frontend`): *Try it* calls the
 live API and shows the scores, thresholds and flags, with the text masked by default; its
 preset comments also show the teacher stack's cached scores for comparison. *Status* shows
@@ -737,3 +774,4 @@ finds it better on the held-out drift batch), with the first closed loop planned
 | 2026-11-24 | Section 13 (serving and deployment): what is live, the service, the deploy and rollback steps, a latency spot check, the demo, what isn't live yet; section 1: v1 serves the fp32 export (no int8 package yet); section 11: Llama Guard 3-1B's licence confirmed, benchmark not run (Nishaant) |
 | 2026-12-03 | Section 13: the `retrain_dag` deploy trigger, the rollback's target check, and a pointer to `Deployment/README.md` (Ruchita's review) (Nishaant) |
 | 2026-12-03 | Section 13: the rate limit counts each caller separately (Ruchita's `X-Forwarded-For` check on a test revision) (Nishaant) |
+| 2026-12-04 | Section 13: the serving model decision (int8, p95 81 ms), its gate on Cloud Run's scores, the load test, the per-package smoke tolerance; section 10: int8 scores depend on the CPU (instance-to-instance measurement), retrains are fp32; section 3: the student's H3 half; section 1 (Shivam) |
