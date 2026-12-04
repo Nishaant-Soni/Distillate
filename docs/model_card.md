@@ -655,10 +655,11 @@ with a largest score difference of 0.0 from the package's own outputs.
 - 2 vCPU and 2 GiB per instance, 4 requests at a time per instance, 0 to 5 instances, a 30 s
   request timeout. Public (anyone may call it). Each client is limited to 12,000 requests a
   minute (burst 200) per instance. Each caller gets its own limit: checked Dec 3 on a test
-  revision with no traffic (one instance, 5 a minute, burst 200), where one machine was
-  blocked after its burst while a second machine's requests still went through. So Google's
-  front end puts the caller's own address last in `X-Forwarded-For`, and
-  `rate_limit.trusted_proxy_hops: 0` stays.
+  revision with no traffic (one instance, 5 a minute, burst 200). A laptop got 202 × 200, then
+  8 × 429, and 205 × 429 on a second run; straight after, all 10 requests from Cloud Shell got
+  200. So Google's front end puts the caller's own address last in `X-Forwarded-For`, and
+  `rate_limit.trusted_proxy_hops: 0` stays. The test tag was removed and the settings restored
+  afterwards (5 instances at most, no test variable); live v1 never got test traffic.
 - Logs follow section 12: one JSON line per request with `text_sha256`, `char_len` and the
   scores, never the text.
 
