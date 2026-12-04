@@ -224,9 +224,93 @@ should be weighted by positives.
 
 ### 4.4 Drift ingestion, canary and thresholds (Praniti)
 
-TODO (Praniti): `drift_ingest_dag` against the live endpoint (batch release, schema check,
-drift, delayed gold labels, reviewer overrides), the canary task, the Pushgateway pushes, the
-demo and weekly schedules, the obfuscation scenario, and `check_thresholds` with its cooldown.
+`drift_ingest_dag` (`Data-Pipeline/dags/drift_ingest_dag.py`, logic in
+`Data-Pipeline/scripts/drift_ingest.py`, settings under `drift_ingest` in
+`Data-Pipeline/config/pipeline.yaml`) plays production traffic: each run sends the next of the 20
+Civil drift batches (2,000 comments each) through the live service, measures drift, evaluates
+the previous batch once its labels "arrive", replays the canary, and decides whether to retrain.
+
+**The tasks, one run per batch:**
+
+| Task | What it does |
+|---|---|
+| `release_batch` | Reads `civil/drift/batch_XX.parquet` and checks its columns, its size (2,000) and that its ids are exactly that batch in `data/splits/civil_drift_ids.csv`. When all 20 are out it skips the rest of the run (and evaluates the last batch once) |
+| `compute_drift` | PSI of comment length, OOV rate and non-alphabetic share against the Wikipedia training baseline (`scripts/drift.py`) |
+| `score_batch` | `GET /health`, then every comment to `POST /predict` on the live service. Stores id, a SHA-256 of the text, the scores, flags and `model_version`, never the text, in `reports/drift/predictions/batch_XX.parquet`; also the flag rate and flag-rate drift |
+| `evaluate_previous` | The previous batch's predictions against its gold labels (labels arrive one batch late): AUC and F1 per Civil label |
+| `merge_overrides` | A stub: the moderation queue's overrides would be merged here once a feedback log exists |
+| `finish_batch` | Writes `reports/drift/batch_XX.json`, moves `next_batch` on in `reports/drift/state.json`, and pushes the batch's drift metrics |
+| `canary_replay` | Replays the canary sets (`scripts/canary.py`) through the same client; metrics go into the batch record and are pushed |
+| `check_thresholds` | Applies the §4.3 rules and, on a breach that may retrain, lets `trigger_retrain` run; runs even if the canary failed |
+| `trigger_retrain` | Starts `retrain_dag` (§4.5) |
+
+**Talking to the live service.** Scoring uses 16 requests in parallel
+(`drift_ingest.workers`); each worker thread reuses one connection, so a batch takes about a
+minute instead of a TLS handshake per comment. A request is retried twice (after 1 s and 2 s) on
+a dropped connection, a timeout, a 5xx or a 429, never on a 422. A comment that still fails
+fails the whole batch at once, naming its id but not its text, and the queued requests are
+cancelled, so a broken service never produces a partial batch. With `service_url: null` the
+same code uses a mock with the API's response format (the tests do).
+
+**Canary.** After each batch, `canary_replay` sends the labeled canary sets (2,000 Wikipedia and
+4,000 Civil comments) through the same client. `drift_ingest.canary_every_run` turns it off;
+`drift_ingest.canary_max_rows` caps each set (500 means 1,000 requests instead of 6,000). A
+capped run measures a subset, so its AUC isn't comparable with a full-set reference. Full sets
+for the recorded run (batches are triggered by hand), 500 for the 5-minute expo schedule.
+
+**Pushgateway.** `finish_batch` pushes job `distillate_drift` once per batch, in one call: the
+input PSIs, the flag-rate PSI when it's known, the delayed-label mean AUC and the batch number.
+One push, because a push replaces the job's previous metrics. The delayed-label AUC belongs to
+the **previous** batch, since its labels arrive a batch late. `canary_replay` pushes
+`reports/canary/canary.prom` as job `distillate_canary`. Nothing is pushed without
+`PUSHGATEWAY_URL`, and a failed push only logs a warning, so monitoring can't block the loop.
+
+**`check_thresholds`.** The values and the reasoning are in §4.3; how the task applies them:
+
+- It checks the batch that has just finished. A breach (PSI ≥ `psi_alert`, or, when
+  `reference_auc` is set, the delayed-label drop) always posts to Slack.
+- A breach triggers a retrain only when `next_batch ≥ min_next_batch`, no retrain was triggered
+  within `cooldown_batches` batches and none within `cooldown_hours` hours. Otherwise the reason
+  it was deferred is recorded and posted.
+- Each batch is decided once: the decision is kept in `state.json` (`threshold_checks`, plus
+  `last_trigger_batch` and `last_trigger_at` when it triggers), and a retried task reuses it
+  without a second Slack message.
+- While a batch is still in progress (an earlier task failed), it decides nothing.
+- `trigger_retrain` starts `retrain_dag` with run id `drift-batch-<k>` (so a re-run can't queue
+  a second retrain for the same batch) and `conf` `{reason, source: "alert", batch}`. It doesn't
+  wait for the retrain.
+
+**Schedules.** The DAG is created paused and, with `drift_ingest.enabled: false` (the default),
+has no schedule: each batch is released by triggering the DAG by hand. That's on purpose for the
+demo, so the stream only moves when someone presents it. With `enabled: true`,
+`drift_ingest.schedule` picks `demo` (every 5 minutes) or `real` (`@weekly`). `max_active_runs: 1`
+and no catch-up, so runs never overlap and a slow run delays the next one instead.
+
+**The obfuscation scenario.** The natural stream stays below the 0.25 alert, so the closed loop
+needs an attack. With `drift_ingest.scenario.kind: obfuscation`, half the comments of the listed
+batches (`batches: [2]`) are disguised with Phase 1's substitution trick (`idiot` → `1d10t`,
+`scripts/obfuscate.py`), seeded by comment id. It happens in memory: the DVC files, the ids and
+the gold labels don't change. On the live service, an attacked batch 0 gave a max PSI of 1.08
+(non-alphabetic share 1.08, OOV 0.97, length 0.01) and the flag rate fell from 4.7% to 3.4%,
+since disguised toxic comments slip past the model. Batch 2 is attacked because after it
+`next_batch` is 3, the first point a retrain is allowed. That retrain trains on batch 0 and is
+judged on clean batch 1 (§4.5), so the attack starts the loop; the promotion check decides on
+held-out data. Don't list a batch that a later retrain holds out (batch 2 is the holdout at
+`next_batch = 4`): its stored predictions are on the disguised text.
+
+**Running the closed loop (Dec 2 and the expo):**
+
+1. Reset the stream on the ops VM: delete `Data-Pipeline/reports/drift/` (it holds
+   `state.json`, so `next_batch` goes back to 0 and any earlier trigger is forgotten).
+2. Set `drift_ingest.scenario.kind: obfuscation` (`batches: [2]`); for the expo schedule also
+   `canary_max_rows: 500`, `enabled: true`, `schedule: demo`.
+3. Unpause `retrain_dag`, and trigger `drift_ingest_dag` three times (batches 0, 1, 2). Batches 0
+   and 1 show the usual "warn" drift; batch 2 breaches and triggers `retrain_dag`.
+4. Afterwards, set `scenario.kind` back to `null`.
+
+Outside Airflow, `python -m scripts.drift_ingest` (from `Data-Pipeline`) runs one batch without
+the canary, and reports what `check_thresholds` would decide without recording a trigger or
+posting to Slack.
 
 ### 4.5 Retraining and the closed loop (Vaishnavi)
 
