@@ -19,10 +19,12 @@
 
 - **Name:** `distillate-student` (MLflow registered model; aliases `staging` and `production`).
 - **Version:** `student-distilbert-mixed-5ep-20261112T210931Z` (code `80a4502`), registered
-  as **v1** of `distillate-student` on Nov 15, holding `@production`, and published in
-  Artifact Registry (`distillate-models`, package `distillate-student`, version 1). v2
-  (`minilm-mixed`, also passed the gate) holds `@staging`; the rollback was demonstrated by
-  promoting v2 to `@production` and moving it back to v1 (Model-Pipeline README section 5.2).
+  as **v1** of `distillate-student` on Nov 15, and published in Artifact Registry
+  (`distillate-models`, package `distillate-student`, version 1). In Phase 2, v1 held
+  `@production` and v2 (`minilm-mixed`, also passed the gate) `@staging`; the rollback was
+  demonstrated by promoting v2 to `@production` and moving it back to v1 (Model-Pipeline README
+  section 5.2). Since Dec 4, v3, v1's int8 package of this same model, holds both `@production`
+  and `@staging` and is what the live service runs (section 13).
   Training run: `358772663fc34a5e81275c3ed073e598` in the Kaggle session's store, copied to the
   team MLflow server as `ab34619a27e84b07aae044e3a414c0be` (its `kaggle_run_id` tag names the
   original), which is the run v1 links to.
@@ -34,9 +36,9 @@
 - **Training method:** knowledge distillation from a teacher (section 3) mixed with gold labels:
   `alpha * BCE(gold) + (1 - alpha) * T^2 * BCE(soft)`, with alpha = 0.343 and T = 3.71
   (tuned, section 4).
-- **Serving format:** ONNX behind FastAPI on Cloud Run (section 13). v1 serves the fp32 export;
-  its int8 package (v3, `@staging`, `src/student/quantize.py`) is the chosen serving model and
-  passed the gate (section 13).
+- **Serving format:** ONNX behind FastAPI on Cloud Run (section 13). Since Dec 4 the service
+  runs v1's int8 package (v3, `@production`, `src/student/quantize.py`), which passed the gate on
+  Cloud Run's own scores; v1's fp32 export served from Nov 24 to Dec 4 (section 13).
 - **Package contents:** `model.onnx`, `tokenizer/`, `thresholds.json`, `meta.json` (model
   version, training-data DVC hash, alpha, temperature, teacher_version,
   teacher_model_version, prompt_version, stack_sha256).
@@ -650,16 +652,23 @@ scores and metrics.
 
 ## 13. Serving and deployment
 
-**What is live (Nov 24, 2026).** v1 (`student-distilbert-mixed-5ep-20261112T210931Z`) serves
-100% of the Cloud Run service `distillate-api` (us-east1): revision `distillate-api-00002-mib`,
-tag `v1-87bc9d0`, image `distillate-images/distillate-api:v1-87bc9d0`. It was deployed on
-Nov 24 by `deploy.yml` (run 45430423505), and its smoke test passed on all 50 reference inputs
-with a largest score difference of 0.0 from the package's own outputs.
+**What is live (Dec 4, 2026).** v3 (`student-distilbert-mixed-5ep-20261112T210931Z-int8`, v1's
+int8 package) serves 100% of the Cloud Run service `distillate-api` (us-east1) and holds
+`@production`. It was deployed on Dec 4 by `deploy.yml` (run 47388850102, tag `v3-72ae721`):
+the smoke test passed on all 50 reference inputs with a largest score difference of 0.00006,
+against the int8 package's tolerance of 0.01. The same day, a merge that pinned the serving
+image's dependencies redeployed it automatically (run 47396395884, revision
+`distillate-api-00017-saw`, tag `v3-bd14221`, largest difference 0.0).
+
+Before that, v1 (fp32) served from Nov 24 (`deploy.yml` run 45430423505, revision
+`distillate-api-00002-mib`, tag `v1-87bc9d0`, largest difference 0.0). Its tagged revision is
+kept (as are the later `v1-` revisions), so `rollback.sh --previous` can switch traffic back to
+it.
 
 **The service** (`Deployment/serving`, `Deployment/deploy/service.yaml`):
 
-- FastAPI over ONNX Runtime, serving the registered package unchanged: v1's fp32 ONNX export
-  (the int8 package, v3, is registered but not deployed yet). One comment is scored at a time, truncated at the package's
+- FastAPI over ONNX Runtime, serving the registered package unchanged: v3, v1's int8 ONNX
+  package (v1's fp32 export until Dec 4). One comment is scored at a time, truncated at the package's
   `max_length` (256 tokens), with the same tokenizer and sigmoid as the pipeline's
   `predict_onnx_logits`, so the service's scores equal the package's.
 - `POST /predict` returns `scores`, `flagged`, `flag`, `low_confidence` (section 2),
@@ -730,7 +739,7 @@ one instance, server time (`latency_ms`):
 |---|---|---|---|---|
 | **int8 DistilBERT (v1 quantized, registered as v3)** | 17 ms | **81 ms** | 110 ms | passed, on scores from Cloud Run |
 | v2 MiniLM (fp32) | 25 ms | 128 ms | 183 ms | passed (Phase 2) |
-| v1 DistilBERT (fp32, serving now) | 38 ms | 137 ms | 160 ms | production |
+| v1 DistilBERT (fp32, served until Dec 4) | 38 ms | 137 ms | 160 ms | production until Dec 4 |
 
 - **Choice: int8.** Neither candidate meets 50 ms, so the faster one that passes the gate is
   chosen, with its measured p95 of 81 ms. Its validation mean AUC is 0.00011 below fp32's
@@ -748,13 +757,20 @@ one instance, server time (`latency_ms`):
 **Demo** (`Deployment/frontend`, Cloud Run service `distillate-frontend`): *Try it* calls the
 live API and shows the scores, thresholds and flags, with the text masked by default; its
 preset comments also show the teacher stack's cached scores for comparison. *Status* shows
-the registry's `@production` and `@staging`, the deployment and retraining records, and a
-Grafana link once monitoring is live.
+the registry's `@production` and `@staging`, the deployment and retraining records, and where
+the Grafana dashboards are (Grafana runs on the ops VM, whose address changes at each start, so
+there is no fixed link).
 
-**Not live yet:** monitoring (Prometheus through a Cloud Run sidecar and Managed Service for
-Prometheus to Grafana, `Deployment/monitoring`), and retraining on the drift stream
-(`Model-Pipeline/docs/retraining.md`: a candidate replaces production only if `promote_check`
-finds it better on the held-out drift batch), with the first closed loop planned for Dec 2.
+**Monitoring** (`Deployment/monitoring`, `Deployment/README.md` section 4.3): no sidecar. The
+service's latency, requests, errors and instances come from Cloud Run's built-in metrics; the
+canary and drift metrics are pushed to a Pushgateway by `drift_ingest_dag`. Grafana on the ops
+VM reads both and sends alerts to Slack, including p95 latency above 300 ms (sustained) and more
+than 5% of requests answered 5xx. It runs only while the ops VM is on.
+
+**Not live yet:** retraining on the drift stream (`Model-Pipeline/docs/retraining.md`: a
+candidate replaces production only if `promote_check` finds it better on the held-out drift
+batch). The trigger (`check_thresholds`) is merged; `retrain_dag` (#70) isn't yet, so the first
+closed loop hasn't run.
 
 ## Changelog
 
@@ -778,3 +794,4 @@ finds it better on the held-out drift batch), with the first closed loop planned
 | 2026-12-03 | Section 13: the rate limit counts each caller separately (Ruchita's `X-Forwarded-For` check on a test revision) (Nishaant) |
 | 2026-12-04 | Section 13: the serving model decision (int8, p95 81 ms), its gate on Cloud Run's scores, the load test, the per-package smoke tolerance; section 10: int8 scores depend on the CPU (instance-to-instance measurement), retrains are fp32; section 3: the student's H3 half; section 1 (Shivam) |
 | 2026-12-04 | Section 13: the Nov 24 spot check points to the load test as the figure to quote (Nishaant) |
+| 2026-12-04 | Sections 1 and 13: v3 (int8) live and `@production` since Dec 4, with its deploy runs; v1's fp32 export as the earlier serving model; monitoring as built (no sidecar: Cloud Run metrics and a Pushgateway into Grafana, alerts to Slack); retraining not live until `retrain_dag` (#70) merges (Nishaant) |
