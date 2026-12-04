@@ -249,13 +249,15 @@ def test_record_appends_jsonl_and_summary(tmp_path, monkeypatch):
     summary = tmp_path / "summary.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     smoke = tmp_path / "smoke.json"
-    smoke.write_text(json.dumps({"passed": True, "n_inputs": 50, "max_abs_diff": 1e-6}))
+    smoke.write_text(json.dumps({"passed": True, "n_inputs": 50, "max_abs_diff": 1e-6,
+                                 "tolerance": 0.01, "problems": []}))
     log = tmp_path / "logs" / "deployments.jsonl"
     dt.record(record_args(log, smoke=str(smoke)))
     dt.record(record_args(log, status="smoke-failed", detail="scores differ"))
     lines = [json.loads(line) for line in log.read_text().splitlines()]
     assert [e["status"] for e in lines] == ["deployed", "smoke-failed"]
-    assert lines[0]["smoke"] == {"passed": True, "n_inputs": 50, "max_abs_diff": 1e-6}
+    assert lines[0]["smoke"] == {"passed": True, "n_inputs": 50, "max_abs_diff": 1e-6,
+                                 "tolerance": 0.01}       # what the deploy was checked against
     text = summary.read_text()
     assert "✅ deploy: deployed" in text and "❌ deploy: smoke-failed" in text
 

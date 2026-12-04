@@ -21,7 +21,8 @@ Smoke tolerance: an fp32 package scores the same on any CPU, so the default (1e-
 int8 package doesn't: its integer kernels differ between ARM and x86, so reference outputs
 computed on a Mac differ from Cloud Run's by up to a few thousandths. Such a package names its
 own ``smoke_tolerance`` in meta.json (src/student/quantize.py, from a measured cross-platform
-difference); ``tolerance`` prints it, capped at MAX_SMOKE_TOLERANCE.
+difference); ``tolerance`` prints it. A value above MAX_SMOKE_TOLERANCE (or not a positive
+number) is rejected, so a package can't loosen its own smoke test past that.
 """
 
 from __future__ import annotations
@@ -271,7 +272,8 @@ def build_entry(args: argparse.Namespace) -> dict[str, Any]:
                             f"{os.environ['GITHUB_RUN_ID']}")
     if args.smoke and Path(args.smoke).exists():
         smoke = json.loads(Path(args.smoke).read_text())
-        entry["smoke"] = {k: smoke.get(k) for k in ("passed", "n_inputs", "max_abs_diff")}
+        entry["smoke"] = {k: smoke.get(k)
+                          for k in ("passed", "n_inputs", "max_abs_diff", "tolerance")}
     return {k: v for k, v in entry.items() if v is not None}
 
 

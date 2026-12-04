@@ -675,7 +675,11 @@ code; details in `Deployment/README.md` §2 deploy, §3 verify, §4.1 rollback):
    package.
 4. Deploy a revision with no traffic, tagged `v<version>-<commit>`.
 5. Smoke test the tagged revision: `/health`, then each reference input's scores within 0.0001
-   of the package's own, and the flags consistent with `thresholds.json`.
+   of the package's own, and the flags consistent with `thresholds.json`. A package can name
+   its own `smoke_tolerance` in `meta.json`, up to 0.02 (a larger one is rejected): the int8
+   package uses 0.01, because int8 scores differ slightly by CPU (Cloud Run's own instances
+   answered up to 0.004 apart on the reference inputs). Accuracy is the gate's job, not the
+   smoke test's: the int8 package passed the gate on predictions scored on Cloud Run.
 6. On a pass, move 100% of traffic to it and move `@production`. On a failure, nothing moves.
 
 Every attempt is recorded in `gs://distillate-mlops-data/deployments/deployments.jsonl`, which
