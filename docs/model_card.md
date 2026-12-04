@@ -654,8 +654,11 @@ with a largest score difference of 0.0 from the package's own outputs.
   on Cloud Run (`expose_metrics: auto`), since the endpoint would be public.
 - 2 vCPU and 2 GiB per instance, 4 requests at a time per instance, 0 to 5 instances, a 30 s
   request timeout. Public (anyone may call it). Each client is limited to 12,000 requests a
-  minute (burst 200) per instance; which `X-Forwarded-For` entry identifies the client is
-  still to be checked on the live service (`rate_limit.trusted_proxy_hops`).
+  minute (burst 200) per instance. Each caller gets its own limit: checked Dec 3 on a test
+  revision with no traffic (one instance, 5 a minute, burst 200), where one machine was
+  blocked after its burst while a second machine's requests still went through. So Google's
+  front end puts the caller's own address last in `X-Forwarded-For`, and
+  `rate_limit.trusted_proxy_hops: 0` stays.
 - Logs follow section 12: one JSON line per request with `text_sha256`, `char_len` and the
   scores, never the text.
 
@@ -728,3 +731,4 @@ finds it better on the held-out drift batch), with the first closed loop planned
 | 2026-11-21 | Section 3: the teacher's serving cost (H3) on one T4, with the 30-minute stability run, and a row in *At a glance* (Nishaant) |
 | 2026-11-24 | Section 13 (serving and deployment): what is live, the service, the deploy and rollback steps, a latency spot check, the demo, what isn't live yet; section 1: v1 serves the fp32 export (no int8 package yet); section 11: Llama Guard 3-1B's licence confirmed, benchmark not run (Nishaant) |
 | 2026-12-03 | Section 13: the `retrain_dag` deploy trigger, the rollback's target check, and a pointer to `Deployment/README.md` (Ruchita's review) (Nishaant) |
+| 2026-12-03 | Section 13: the rate limit counts each caller separately (Ruchita's `X-Forwarded-For` check on a test revision) (Nishaant) |
