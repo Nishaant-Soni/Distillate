@@ -65,9 +65,17 @@ PUSHGATEWAY_URL=http://pushgateway:9091
 EOF
 # Grafana is the one service reachable from outside (port 3000, with a login). Its alerts go to
 # Slack through the same webhook as Airflow's (work plan v5 6.1: "All alerts go to Slack").
+# An empty webhook must not stop the monitoring stack (Prometheus and the Pushgateway would go
+# with it, and the drift metrics with them): warn, and give Grafana a URL that can't resolve, so
+# its contact point stays valid and only the Slack delivery fails, in Grafana's log.
+GRAFANA_SLACK_WEBHOOK="$(secret slack-webhook-url)"
+if [ -z "$GRAFANA_SLACK_WEBHOOK" ]; then
+  echo "ops startup: slack-webhook-url is empty in Secret Manager; Grafana's alerts won't reach Slack (metrics still run)" >&2
+  GRAFANA_SLACK_WEBHOOK="https://slack-webhook-url-is-empty.invalid/"
+fi
 cat > "$DIR/Deployment/monitoring/.env" <<EOF
 GRAFANA_ADMIN_PASSWORD=$(secret grafana-admin-password)
-SLACK_WEBHOOK_URL=$(secret slack-webhook-url)
+SLACK_WEBHOOK_URL=$GRAFANA_SLACK_WEBHOOK
 EOF
 umask 022
 

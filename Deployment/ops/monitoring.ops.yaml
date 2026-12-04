@@ -27,7 +27,10 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
       # Grafana alerting (v5: "All alerts go to Slack"): the contact point reads this.
-      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-}
+      # Never empty: an empty URL makes the Slack contact point invalid. startup.sh warns when the
+      # secret is empty and writes a URL that can't resolve; the default here does the same for
+      # a run without startup.sh. Either way the stack runs, and only Slack delivery fails.
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL:-https://slack-webhook-url-is-empty.invalid/}
     volumes:
       # Alert rules and the Slack contact point, on the VM only (locally nothing posts to Slack).
       - ./grafana/alerting:/etc/grafana/provisioning/alerting:ro

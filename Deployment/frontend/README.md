@@ -10,7 +10,7 @@ Streamlit app with two pages (work plan v5, section 6):
 * **Status:** `@production` and `@staging` from the MLflow registry (version, gate result,
   Artifact Registry upload, last alias move), what is serving (the newest `deployed` or
   `rolled-back` line of `deployments.jsonl`) and any newer attempt that didn't succeed, the last
-  retraining, and Grafana links. Anything that doesn't exist yet shows as "not yet". It flags
+  retraining, and where the Grafana dashboards are. Anything that doesn't exist yet shows as "not yet". It flags
   `@staging` being newer than `@production` with no deployment line (v5 section 6.1: a replaced
   deploy run never starts, so it leaves no line and no Slack message), and says instead that the
   deploy failed when a line shows it ran and was blocked.
@@ -41,7 +41,7 @@ DISTILLATE_API_URL=http://127.0.0.1:8000 streamlit run app.py
 | `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD` | unset: no registry | the team MLflow server, for Status and the thresholds. On Cloud Run the password comes from Secret Manager (`--set-secrets`) |
 | `DEPLOYMENTS_LOG` | unset: "not yet" | `deploy.sh`'s `deployments.jsonl`, a local path (on Cloud Run, the read-only mount of `gs://distillate-mlops-data/deployments/`) |
 | `RETRAIN_RECORDS` | unset: "not yet" | a folder of `retrain_dag`'s `<run_id>.json` records (on Cloud Run, `/mnt/deployments/retrain`: `gs://distillate-mlops-data/deployments/retrain/` through the same mount) |
-| `GRAFANA_URL` | unset: "not yet" | the Grafana link |
+| `GRAFANA_URL` | unset: a note pointing to `Deployment/README.md` 4.3 | a Grafana link. Left unset: Grafana runs on the ops VM, which is off by default and gets a new address at each start, so there is no fixed URL |
 | `DISTILLATE_SESSION_PER_MINUTE`, `DISTILLATE_INSTANCE_PER_MINUTE` | 10, 60 | the rate limits |
 | `DISTILLATE_MAX_CHARS` | 2000 | the longest comment the page sends |
 
