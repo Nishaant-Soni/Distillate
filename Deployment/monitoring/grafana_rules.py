@@ -52,12 +52,13 @@ CLOUD_MONITORING_UID = "cloud-monitoring"
 PROJECT = "distillate-mlops"
 SERVICE = "distillate-api"
 # p95 over 5-minute windows above this in at least LATENCY_MIN_WINDOWS windows of the last 15
-# minutes (every window with traffic above it), then for 5 more minutes. The 50 ms budget in v5 is
-# for the int8 package, which isn't built; the deployed fp32 model's p95 is about 360 ms (spot
-# check). One window alone can't fire it: a drift batch (2,013 requests in about a minute) had a
-# 5-minute p95 of 601 ms on Dec 2, and the windows around it had no traffic. Revisit the threshold
-# with the serving decision and the load test.
-LATENCY_THRESHOLD_MS = 500
+# minutes (every window with traffic above it), then for 5 more minutes. The served model is int8
+# (v3, live Dec 4). Shivam's load test on Cloud Run (Deployment/loadtest/reports/): p95 81 ms at
+# low load, at most 267 ms from 2 to 50 comments/s across 1 to 5 instances. 300 ms sits above all
+# of that; v5's 50 ms budget isn't reachable on Cloud Run's CPUs (no candidate met it).
+# One window alone can't fire it: a drift batch (2,013 requests in about a minute) had a 5-minute
+# p95 of 601 ms on Dec 2 under fp32, with no traffic in the windows around it.
+LATENCY_THRESHOLD_MS = 300
 LATENCY_MIN_WINDOWS = 2
 # More than this share of requests answered 5xx in the latest 5-minute window, with at least
 # ERROR_MIN_REQUESTS requests in it, for 5 minutes. The same 5% as DistillateErrorRateCritical; the

@@ -300,9 +300,20 @@ def test_slack_alerting_is_loaded_on_the_ops_vm_only():
     ops = _compose(OPS / "monitoring.ops.yaml")["services"]["grafana"]
     assert mount not in local["volumes"] and mount in ops["volumes"]
     assert "SLACK_WEBHOOK_URL" in ops["environment"]
-    # An empty webhook stops the stack with a message instead of an invalid contact point.
-    assert ops["environment"]["SLACK_WEBHOOK_URL"].startswith("${SLACK_WEBHOOK_URL:?")
     assert "SLACK_WEBHOOK_URL=$(secret slack-webhook-url)" in (OPS / "startup.sh").read_text()
+
+
+def test_an_empty_webhook_costs_slack_only_not_the_monitoring_stack():
+    """With an empty slack-webhook-url, a required variable would stop the whole compose project
+    (Prometheus and the Pushgateway too). Instead Grafana gets a URL that can't resolve."""
+    ops = _compose(OPS / "monitoring.ops.yaml")["services"]["grafana"]
+    value = ops["environment"]["SLACK_WEBHOOK_URL"]
+    assert value.startswith("${SLACK_WEBHOOK_URL:-https://") and ".invalid/" in value
+    assert ":?" not in value
+    startup = (OPS / "startup.sh").read_text()
+    assert 'if [ -z "$GRAFANA_SLACK_WEBHOOK" ]; then' in startup
+    assert 'GRAFANA_SLACK_WEBHOOK="https://slack-webhook-url-is-empty.invalid/"' in startup
+    assert "SLACK_WEBHOOK_URL=$GRAFANA_SLACK_WEBHOOK" in startup
 
 
 def _grafana_rules():
@@ -335,7 +346,7 @@ def test_the_latency_alert_reads_cloud_runs_own_metric():
     series = _cloud_run_series(steps["A"], "request_latencies")
     assert series["crossSeriesReducer"] == "REDUCE_PERCENTILE_95"
     assert rule["condition"] == "C" and rule["noDataState"] == "OK"  # no traffic is healthy
-    assert grafana_rules.LATENCY_THRESHOLD_MS == 500
+    assert grafana_rules.LATENCY_THRESHOLD_MS == 300  # int8 (v3): p95 at most 267 ms up to 50/s
 
 
 def test_one_slow_window_cannot_fire_the_latency_alert():

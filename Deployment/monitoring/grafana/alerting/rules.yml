@@ -378,7 +378,7 @@ groups:
       model:
         refId: C
         type: math
-        expression: $B > 500 && $N >= 2
+        expression: $B > 300 && $N >= 2
         datasource: *id001
     noDataState: OK
     execErrState: Error
@@ -386,8 +386,8 @@ groups:
     labels:
       severity: warning
     annotations:
-      summary: p95 latency of distillate-api is above 500 ms
-      description: p95 was above 500 ms in every 5-minute window with traffic in the last 15 minutes (lowest
+      summary: p95 latency of distillate-api is above 300 ms
+      description: p95 was above 300 ms in every 5-minute window with traffic in the last 15 minutes (lowest
         {{ $values.B.Value | printf "%.0f" }} ms, Cloud Run's request_latencies).
     isPaused: false
   - uid: distillate-cloud-run-error-rate

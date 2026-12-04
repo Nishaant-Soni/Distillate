@@ -37,7 +37,7 @@ planned, and none of them starts anything.
 | `DistillateCanaryStale` | Last canary run over 2 hours ago | warning | planned (continuous canary schedule) |
 | `DistillateCanaryMissing` | No canary series at all for 2 hours | warning | planned (continuous canary schedule) |
 | `DistillateCanaryErrors` | The last canary run had failed calls | warning | active |
-| `DistillateLatencyP95High` | Cloud Run's 5-minute p95 for `distillate-api` above 500 ms in every window with traffic over 15 min (at least two), then for 5 min | warning | active (Grafana, Cloud Monitoring) |
+| `DistillateLatencyP95High` | Cloud Run's 5-minute p95 for `distillate-api` above 300 ms in every window with traffic over 15 min (at least two), then for 5 min | warning | active (Grafana, Cloud Monitoring) |
 | `DistillateCanaryAUCDropVsPromoted` | Canary mean AUC more than 0.02 below the promoted model's, for 3 runs | critical | planned, **retrain** |
 | `DistillateInputDriftWarning` | PSI at or above 0.1 against the start of the Civil stream | warning | planned |
 | `DistillateInputDriftAlert` | PSI at or above 0.25 against the start of the Civil stream | critical | planned, **retrain** |
@@ -66,17 +66,20 @@ is 0, which would otherwise read as "flag rate halved" and fire every quiet nigh
 with a promtool test: 6 hours of traffic then 3 hours idle fired with ratio 0.00; now covered by
 `alert_rules_test.yml`).
 
-**p95 latency: 500 ms, sustained, on Cloud Run's own metric.** v5 moves the latency rule to
+**p95 latency: 300 ms, sustained, on Cloud Run's own metric.** v5 moves the latency rule to
 Cloud Run's `request_latencies` metric (Cloud Monitoring), so it is a Grafana rule, not a
 Prometheus one: p95 over 5-minute windows for `distillate-api`, in Grafana's Builder query format
 (the PromQL query type has a reported bug in Grafana alert rules). The threshold follows what is
-deployed, not the goal: v5's 50 ms budget is for the int8 package, which isn't built, and the
-deployed fp32 model's p95 is about 360 ms on Cloud Run (spot check). It should be revisited with
-the serving decision and the load test.
+deployed, not the goal: no candidate met v5's 50 ms budget on Cloud Run's CPUs, so the served model
+is the fastest one that passed the gate, int8 (v3, live Dec 4). Shivam's load test on Cloud Run
+(`Deployment/loadtest/reports/`) measured int8 at p95 81 ms at low load and at most 267 ms from 2
+to 50 comments/s across 1 to 5 instances, so 300 ms is above all of it. It was 500 ms while fp32
+v1 served (p95 about 360 ms on long inputs, 601 ms on one drift batch).
 
 It fires only on a sustained slowdown: over the last 15 minutes, at least two 5-minute windows had
-traffic and the lowest of them was above 500 ms, and that lasts 5 more minutes. One window can't
-fire it. On Dec 2, 2 of the 15 windows with traffic in three days were above 500 ms: a drift batch
+traffic and the lowest of them was above the threshold, and that lasts 5 more minutes. One window
+can't fire it. On Dec 2, under fp32, 2 of the 15 windows with traffic in three days were above
+500 ms: a drift batch
 (2,013 requests in about a minute, p95 601 ms) and a burst of 196 requests (846 ms), each with no
 traffic in the windows around it. Taking only the latest window, as the first version did, would
 have kept 601 ms as "the latest" for up to 15 minutes after the batch and fired. Back-to-back
@@ -215,8 +218,9 @@ Prometheus keeps the pushed `job` label through `honor_labels`.
 - **The canary's own metrics target: done.** The canary and the drift checks push to a
   Pushgateway in the monitoring stack (`scripts/metrics_push.py`), with persistence, so the
   series no longer depend on the service being up and survive the ops VM's restarts.
-- Revisit `DistillateLatencyP95High`'s 500 ms threshold with the serving decision (int8 or
-  MiniLM) and the load test.
+- **`DistillateLatencyP95High` on the serving decision: done** (300 ms for int8, from the load
+  test; was 500 ms for fp32). If a retrain puts fp32 back in production (model card section 10),
+  raise it again.
 - Record `distillate_canary_reference_mean_auc` at promotion and activate
   `DistillateCanaryAUCDropVsPromoted`; switch it to a positives-weighted mean or toxicity AUC
   (see "Rare labels").
