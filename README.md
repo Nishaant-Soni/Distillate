@@ -2,9 +2,34 @@
 
 > **Content warning:** the datasets in this project contain slurs, threats, and hateful language. Examples in this repo and its dashboards are masked.
 
-Distillate trains a small toxicity classifier that runs on CPU by distilling knowledge from a 4B-parameter open LLM. The student learns from human labels plus the teacher's per-label probabilities. Around the model is a full MLOps pipeline: versioned data, tracked experiments, a CI/CD evaluation gate, Cloud Run serving, monitoring with drift detection, and automated retraining.
+Distillate scores English comments for six kinds of toxicity (toxicity, severe toxicity, obscene,
+threat, insult, identity attack) so a human moderator can review the flagged ones. A large
+teacher, Qwen3-4B-Instruct combined with a TF-IDF model, labels the training data; a small
+DistilBERT student learns from those labels plus the human ones, and is what we serve: on a CPU,
+in about 81 ms at p95, for about $4 per million comments against $30 for the teacher. Around the
+model is a full MLOps pipeline: versioned data, tracked experiments, an automatic quality gate,
+a model registry, CI/CD deploys to Cloud Run, monitoring with drift detection, and retraining
+triggered by drift.
 
 **Course:** IE7374 Machine Learning Operations, Northeastern University (Prof. Ramin Mohammadi)
+
+**Live:**
+
+| | |
+|---|---|
+| Model API (Cloud Run) | https://distillate-api-x26zqukapq-ue.a.run.app (`GET /health`, `POST /predict`) |
+| Demo app | https://distillate-frontend-x26zqukapq-ue.a.run.app (Try it, Status) |
+| Model in production | v3: the selected DistilBERT student, quantized to int8 (live since Dec 4, 2026) |
+
+```bash
+curl -X POST https://distillate-api-x26zqukapq-ue.a.run.app/predict \
+  -H "Content-Type: application/json" \
+  -d '{"text": "thanks for the helpful edit"}'
+```
+
+The response holds a score per label, the labels flagged at the tuned thresholds, an overall
+`flag`, a `low_confidence` marker for scores near a threshold, the model version and the latency.
+A flag means *send it to a human moderator*, never *remove it*.
 
 ---
 
@@ -12,27 +37,45 @@ Distillate trains a small toxicity classifier that runs on CPU by distilling kno
 
 ```mermaid
 flowchart LR
-  A[Kaggle datasets] --> B[data_prep_dag: clean, dedupe, validate, split]
-  B --> C[Teacher LLM on Kaggle GPUs: soft labels]
+  A[Kaggle datasets] --> B[data_prep_dag: clean, dedupe, validate, split, DVC]
+  B --> C[Teacher on Kaggle GPUs: soft labels]
   C --> D[Student training, tracked in MLflow]
-  D --> E{CI/CD gate}
-  E -- pass --> F[Cloud Run API]
-  E -- fail --> X[Blocked]
-  H[drift_ingest_dag] --> F
-  F --> G[Prometheus and Grafana]
-  G -- alert --> I[retrain_dag]
-  I --> E
+  D --> E{Gate}
+  E -- pass --> R[MLflow registry and Artifact Registry]
+  E -- fail --> X[Not registered]
+  R --> P[deploy.yml: build, smoke test, traffic]
+  P --> F[Cloud Run API]
   F --> J[Demo app]
+  H[drift_ingest_dag: batches, drift, canary] --> F
+  H --> T{check_thresholds}
+  T -- breach --> I[retrain_dag: train, gate, promote_check]
+  I --> R
+  F --> M[Cloud Monitoring and Grafana: alerts to Slack]
+  H --> M
 ```
 
-| Component | Choice |
+| Component | What we built |
 |---|---|
-| Teacher (not final) | Leading option: Qwen3-4B-Instruct-2507, zero-shot, with a LoRA fine-tuned classifier as a fallback. Alternatives under evaluation: Kev-4B (open decision model that returns calibrated probabilities per question), Qwen3Guard-Gen-4B, Qwen3.5-4B, Gemma 4 E4B |
-| Student (not final) | Leading option: DistilBERT. Also comparing MiniLM-L12 (smaller) and ModernBERT-base (larger); the served model is chosen from pilot results |
-| Serving | FastAPI + ONNX Runtime (int8) on Cloud Run, CPU only |
-| Pipelines | Airflow, DVC (GCS remote), MLflow |
-| Monitoring | Prometheus, Grafana, Evidently, labeled canary set |
-| Demo | Streamlit app: try-it page, moderation queue, status page |
+| Data | Wikipedia talk comments (training, validation, gate set) and Civil Comments (cross-domain test, bias set, drift stream); `data_prep_dag` in Airflow, versioned with DVC on GCS |
+| Teacher | `stack-v1`: Qwen3-4B-Instruct-2507 zero-shot (pinned revision), combined per label with a TF-IDF model trained on the human labels; run on Kaggle T4s, 0 failed rows |
+| Student | DistilBERT with six outputs, trained on a mix of human and teacher labels (tuned with Optuna), chosen from eight arms by a rule fixed in advance on validation only; served as its int8 ONNX package |
+| Quality gate | Minimum scores on validation, no regression against the production model, and no identity group with too many false positives; a model is registered only if it passes |
+| Registry | MLflow (`distillate-student`, aliases `@staging` and `@production`), packages in Artifact Registry; rollback moves an alias and switches traffic |
+| Serving | FastAPI and ONNX Runtime on Cloud Run (CPU, 0 to 5 instances), deployed by `deploy.sh`: checksum check, a no-traffic revision, a smoke test, then traffic |
+| CI/CD | GitHub Actions: model-ci trains a candidate on Vertex AI and gates it; `deploy.yml` deploys a registered version, a retrain's request, or a serving-code change |
+| Monitoring | Cloud Run's metrics through Cloud Monitoring; canary and drift metrics through a Pushgateway into Prometheus; Grafana dashboards and alerts to Slack |
+| Retraining | `check_thresholds` (input drift PSI at least 0.25, with a cooldown) starts `retrain_dag`, which retrains on the drift batches; a candidate replaces production only if it passes the gate and beats production on a held-out batch. The trigger is live; the complete `retrain_dag` lands with #70 |
+| Demo | Streamlit app on Cloud Run: Try it (masked text, verdict, per-label scores) and Status (registry, deployments, retraining) |
+
+**Results** (details in the [model card](docs/model_card.md)):
+
+| | |
+|---|---|
+| Gate set (Wikipedia), mean AUC | 0.9845 (fp32 student), 0.9841 (int8, served) |
+| Civil Comments (a different site), mean AUC | 0.9399; distillation adds +0.027 over training on human labels alone |
+| What the LLM adds | +0.033 AUC on Civil, stack labels against TF-IDF labels alone |
+| Serving latency, Cloud Run | p95 81 ms (int8) against 137 ms (fp32) |
+| Serving cost at 10 comments/s | $4.00 per million comments (student) against $30.00 (teacher), 7.5× |
 
 ## Data
 
@@ -47,95 +90,39 @@ original Kaggle competition files they were built from; ids and row counts are i
 rules permit academic use and forbid redistributing the data, so raw text stays in private
 storage and the repository holds only ids, scores, and metrics.
 
-Raw text lives in a private GCS bucket and is pulled with DVC; Git holds only pointer files. Please cite Wulczyn, Thain, and Dixon (2017), "Ex Machina: Personal Attacks Seen at Scale", and Borkan et al. (2019), "Nuanced Metrics for Measuring Unintended Bias with Real Data for Text Classification".
+Raw text lives in a private GCS bucket and is pulled with DVC; Git holds only pointer files. Please cite Wulczyn, Thain, and Dixon (2017), "Ex Machina: Personal Attacks Seen at Scale", and Borkan et al. (2019), "Nuanced Metrics for Measuring Unintended Bias with Real Data for Text Classification". The [data card](docs/data_card.md) describes every split, label and licence.
 
 ## Repository layout
 
 ```text
-Data-Pipeline/       Phase 1: dags/, scripts/, config/, data/, reports/, tests/
-Model-Pipeline/      Phase 2: src/teacher, src/student, src/eval, kaggle/, artifacts/
-Deployment/          Phase 3: serving/, monitoring/, frontend/, deploy/, dags/
-docs/                Model card, data card, risk log, cost assumptions
-.github/workflows/   CI/CD: tests, data checks, gate, build, deploy, rollback
-.env.example         Project-wide template; each phase folder keeps its own copy
+Data-Pipeline/       Phase 1: the data pipeline (Airflow DAGs, including drift_ingest_dag and retrain_dag), DVC, tests
+Model-Pipeline/      Phase 2: teacher, student, evaluation and gate, registry, Kaggle notebooks, reports
+Deployment/          Phase 3: serving/, deploy/, frontend/, monitoring/, ops/, loadtest/, setup_gcp.sh
+docs/                Model card, data card
+.github/workflows/   CI: tests per folder, model-ci (train, gate, register), deploy, image builds
 ```
 
-Each phase folder is self-contained and runs its own `docker compose`, which reads
-`.env` only from its own folder. The authoritative file formats and interfaces are in
+Each phase folder is self-contained, with its own README, and the ones that run containers have
+their own `docker compose` that reads `.env` only from that folder (there is no compose file at
+the root). File formats and interfaces between the lanes are in
 [Data-Pipeline/CONTRACTS.md](Data-Pipeline/CONTRACTS.md).
 
-## Installation
+## Where to start
 
-**Prerequisites:** Docker Desktop with 8 GB of memory, Git, and a Kaggle account that has
-accepted both competitions' rules. The `gcloud` CLI is needed only to push data to GCS.
+| To | Read |
+|---|---|
+| Run the data pipeline locally (Docker, Airflow, Kaggle credentials) | [Data-Pipeline/README.md](Data-Pipeline/README.md) |
+| See how the teacher labels were made, and train, evaluate and register a student | [Model-Pipeline/README.md](Model-Pipeline/README.md) |
+| Set up GCP, deploy, verify, roll back, monitor, and retrain | [Deployment/README.md](Deployment/README.md) |
+| Understand the model and the data, their results and limits | [docs/model_card.md](docs/model_card.md), [docs/data_card.md](docs/data_card.md) |
 
-Each phase folder runs its own `docker compose`, so **every command below is run from inside
-that folder, not the repository root.** There is no compose file at the root; running
-`docker compose up -d` there fails with *"no configuration file provided: not found"*.
-
-Phase 1, the data pipeline:
-
-```bash
-git clone https://github.com/Nishaant-Soni/Distillate.git
-cd Distillate/Data-Pipeline      # the compose file lives here
-cp .env.example .env             # then add your Kaggle credentials
-docker compose build             # 20-40 min the first time
-docker compose up -d
-```
-
-Airflow is then at `localhost:8080`. Full setup, credentials and troubleshooting are in
-[Data-Pipeline/README.md](Data-Pipeline/README.md); start there rather than here.
-
-Phase 2 and Phase 3 each have their own folder and their own README, added as those
-phases land.
-
-## Usage
-
-**1. Prepare data.** Trigger `data_prep_dag` from the Airflow UI, or from `Data-Pipeline/`:
-```bash
-docker compose exec airflow-scheduler airflow dags trigger data_prep_dag
-```
-
-**2. Generate teacher labels.** Open `kaggle/label_shards.ipynb` on Kaggle (T4 x2), add the GCS credential in Kaggle Secrets, and use "Save & Run All". The job writes shards to GCS and resumes where it left off if a session ends. `data_prep_dag` validates and merges the shards.
-
-**3. Train a student.**
-```bash
-python -m src.student.distill --config params.yaml    # runs are logged to MLflow
-```
-
-**4. Run the evaluation gate locally.**
-```bash
-python -m src.eval.gate --model models/student.onnx   # exits non-zero if the gate fails
-```
-
-**5. Query the API.**
-```bash
-curl -X POST localhost:8000/predict \
-  -H "Content-Type: application/json" \
-  -d '{"text": "thanks for the helpful edit"}'
-```
-The response holds a score per label, the decision at the tuned thresholds, latency, and the model version.
-
-**6. Start the demo app.**
-```bash
-streamlit run frontend/app.py
-```
-
-**7. Deploy.** Run `bash deploy/setup_gcp.sh` once per GCP project. After that, every merge to `main` runs CI, and a candidate that passes the gate is deployed to Cloud Run as a new revision.
-
-## Operations
-
-- **Monitoring:** Grafana shows latency, throughput, flagged rate per label, canary accuracy, delayed-label accuracy per drift batch, and drift scores.
-- **Retraining:** an alert on accuracy or drift triggers `retrain_dag`. The new model reaches traffic only if it passes the same gate.
-- **Rollback:** shift traffic back to the previous revision and point the MLflow `production` alias at the previous model version:
-  ```bash
-  gcloud run services update-traffic distillate-api --to-revisions=<previous-revision>=100 --region=<region>
-  ```
-- **Reproducibility:** data and splits are versioned with DVC; every teacher run records its prompt hash, model revision, and package versions; every training run is in MLflow.
+The quickest look: the live demo app above, or the `curl` command.
 
 ## Privacy
 
-The API does not log request text; monitoring stores only a text hash, its length, and the scores. Text typed into the demo app is discarded unless the visitor opts in.
+The API never logs comment text: each request is logged as one line with a hash of the text, its
+length and the scores. The demo app never stores the text it scores, and shows it masked by
+default. Drift monitoring stores only ids, text hashes and scores.
 
 ## Team
 
