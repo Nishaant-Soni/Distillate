@@ -1,11 +1,14 @@
 # Prometheus alert rules for the Distillate service: the ACTIVE set (work plan v4 section 5,
 # drafted against the mock). Every rule here uses only metrics that exist today: the service's
-# section 2.4 metrics and scripts/canary.py's metrics. Prometheus loads this file.
+# section 2.4 metrics, scripts/canary.py's metrics, and the drift PSI against Wikipedia train that
+# drift_ingest_dag pushes after each batch (drift.prometheus_text). Prometheus loads this file.
 #
-# Rules that need metrics nothing emits yet (drift PSI, delayed-label AUC, the promoted model's
-# canary reference) or a measurement not taken yet (the int8 package's latency) are in
-# alert_rules_planned.yml, which Prometheus does not load until Phase 3 provides them. All three
-# action: retrain rules are planned, so nothing here can trigger a retrain yet.
+# Rules that need what doesn't exist yet (the civil_start drift reference, a two-batch mean of the
+# delayed-label AUC, the promoted model's canary reference) or a continuous canary schedule (the
+# two freshness rules) are in alert_rules_planned.yml, which Prometheus does not load until those
+# exist. Alerts are for people (work plan v5, 6.1): the automatic retraining
+# trigger is check_thresholds in drift_ingest_dag, not an alert. The three action: retrain rules
+# mirror its conditions and are all planned.
 #
 # Thresholds and the reasoning behind each: ../thresholds.md. Tests: alert_rules_test.yml
 # (promtool test rules) and ../tests/test_rules_and_dashboard.py.
@@ -70,8 +73,8 @@ groups:
     rules:
       - alert: DistillateCanaryAUCDrop
         # Notify only. Against a 7-day average, a legitimately promoted model with a slightly
-        # lower canary AUC would keep firing for days, so this can't be what triggers a retrain;
-        # the retrain rule (planned) compares with the promoted model's own canary value. One
+        # lower canary AUC would keep firing for days, so this can't stand for a retraining
+        # condition; the planned one compares with the promoted model's own canary value. One
         # window is one canary run: with hourly runs, "for: 3h" means three runs in a row.
         expr: |
           (avg_over_time(distillate_canary_mean_auc[7d]) - distillate_canary_mean_auc) > 0.02
@@ -90,24 +93,6 @@ groups:
           summary: "Canary flag recall dropped by more than 5 points on {{ $labels.set }}"
           description: "More toxic canary comments are getting through unflagged."
 
-      - alert: DistillateCanaryStale
-        expr: time() - distillate_canary_last_run_timestamp_seconds > 7200
-        for: 10m
-        labels: {severity: warning}
-        annotations:
-          summary: "No canary run in over 2 hours"
-          description: "The canary schedule may have stopped; accuracy is unmonitored."
-
-      - alert: DistillateCanaryMissing
-        # The stale rule needs the series to exist. If it disappears (the canary never ran, or
-        # its metrics are scraped through a service that is down), only absent() notices.
-        expr: absent(distillate_canary_last_run_timestamp_seconds)
-        for: 2h
-        labels: {severity: warning}
-        annotations:
-          summary: "No canary metrics for 2 hours"
-          description: "The canary series is missing entirely; check the canary schedule and its metrics target."
-
       - alert: DistillateCanaryErrors
         # The gauge holds the last run's error count until the next run, so this stays active
         # until a clean run (up to the canary interval). Any failure matters: the canary sends
@@ -118,3 +103,19 @@ groups:
         annotations:
           summary: "The last canary run had failed calls on {{ $labels.set }}"
           description: "{{ $value }} canary requests failed or returned a bad response; clears on the next clean run."
+
+  - name: distillate-drift
+    rules:
+      - alert: DistillateDomainShiftBeyondKnown
+        # Against Wikipedia only alert-level PSI matters: the known Civil shift tops out around
+        # 0.18, so 0.25 means traffic unlike anything measured so far. This is also the condition
+        # check_thresholds retrains on (drift_ingest.thresholds.psi_alert against the same
+        # baseline), so when it fires, check_thresholds has posted to Slack about the same batch:
+        # two messages for one breach. drift_ingest_dag pushes once per batch and the Pushgateway
+        # keeps the value, so it stays firing until the next batch is pushed.
+        expr: distillate_drift_psi{reference="wikipedia_train", feature!="flag_rate"} >= 0.25
+        for: 0m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.feature }} is further from the training data than ever measured"
+          description: "PSI {{ $value | printf \"%.3f\" }} against Wikipedia train (batch record: drift_ingest_dag; check_thresholds decides the retrain)."

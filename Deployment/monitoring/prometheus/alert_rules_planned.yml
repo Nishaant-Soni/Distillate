@@ -1,30 +1,28 @@
 # PLANNED alert rules (Phase 3). Prometheus does NOT load this file yet (prometheus.yml lists
 # only alert_rules.yml). Each rule waits on something that doesn't exist today:
 #
-#   DistillateLatencyP95High         the int8 package's measured p95. The 50 ms budget is for int8
-#                                    (README 3.3, model card section 4); the fp32 model's CPU p95 is
-#                                    144 ms, so against fp32 this would fire constantly
+#   (The latency rule moved to Cloud Run's own latency metric, as a Grafana rule on the Cloud
+#    Monitoring data source: grafana_rules.py, v5 "Sai: Monitoring".)
 #   DistillateCanaryAUCDropVsPromoted  distillate_canary_reference_mean_auc{set}: the canary mean AUC
 #                                    recorded when a model is promoted (exported with the promotion)
-#   distillate-drift group           distillate_drift_psi{feature, reference} and
-#                                    distillate_delayed_label_mean_auc from drift_ingest_dag, plus a
-#                                    civil_start reference that drift.py (#45) doesn't build yet
+#   DistillateCanaryStale, DistillateCanaryMissing  a continuous canary schedule on an always-on
+#                                    host. The canary runs only when a drift batch does (by hand,
+#                                    every 5 min on demo, weekly on the real schedule), and the ops
+#                                    VM is off by default, so 2-hour freshness windows would fire
+#                                    almost all the time, and on every VM start (#81 review)
+#   DistillateInputDriftWarning, DistillateInputDriftAlert, DistillateOutputDrift
+#                                    the civil_start reference, which drift.py (#45) doesn't build
+#                                    yet (drift_ingest_dag pushes wikipedia_train only)
+#   DistillateDelayedLabelAUCDrop    the mean over the last two batches: drift_ingest_dag pushes the
+#                                    previous batch's AUC alone, which moves by up to about 0.04 by
+#                                    chance, against a 0.03 threshold
+#   (DistillateDomainShiftBeyondKnown is active since the drift pushes landed, #85: it reads
+#    wikipedia_train, which is pushed after every batch.)
 #
 # promtool still checks this file (CI), so the rules stay valid while they wait. Move a rule into
 # alert_rules.yml once what it needs exists. Thresholds and reasoning: ../thresholds.md.
 
 groups:
-  - name: distillate-service-planned
-    rules:
-      - alert: DistillateLatencyP95High
-        expr: |
-          histogram_quantile(0.95, sum by (le) (rate(distillate_request_latency_seconds_bucket[5m]))) > 0.05
-        for: 10m
-        labels: {severity: warning}
-        annotations:
-          summary: "p95 latency is above the 50 ms target"
-          description: "p95 is {{ $value | humanizeDuration }} (target 50 ms for the int8 package, v4 section 6)."
-
   - name: distillate-canary-planned
     rules:
       - alert: DistillateCanaryAUCDropVsPromoted
@@ -37,6 +35,24 @@ groups:
         annotations:
           summary: "Canary mean AUC is more than 0.02 below the promoted model's on {{ $labels.set }}"
           description: "Down {{ $value | printf \"%.3f\" }} from the value recorded at promotion, for 3 runs."
+
+      - alert: DistillateCanaryStale
+        expr: time() - distillate_canary_last_run_timestamp_seconds > 7200
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "No canary run in over 2 hours"
+          description: "The canary schedule may have stopped; accuracy is unmonitored."
+
+      - alert: DistillateCanaryMissing
+        # The stale rule needs the series to exist. If it disappears (the canary never ran, or
+        # the Pushgateway lost it), only absent() notices.
+        expr: absent(distillate_canary_last_run_timestamp_seconds)
+        for: 2h
+        labels: {severity: warning}
+        annotations:
+          summary: "No canary metrics for 2 hours"
+          description: "The canary series is missing entirely; check the canary schedule and its metrics target."
 
   - name: distillate-drift-planned
     rules:
@@ -58,16 +74,6 @@ groups:
         annotations:
           summary: "Strong input drift on {{ $labels.feature }}"
           description: "PSI {{ $value | printf \"%.3f\" }} against the start of the stream (alert from 0.25)."
-
-      - alert: DistillateDomainShiftBeyondKnown
-        # Against Wikipedia only alert-level PSI matters: the known Civil shift tops out around
-        # 0.18, so 0.25 means traffic unlike anything measured so far.
-        expr: distillate_drift_psi{reference="wikipedia_train", feature!="flag_rate"} >= 0.25
-        for: 0m
-        labels: {severity: warning}
-        annotations:
-          summary: "{{ $labels.feature }} is further from the training data than ever measured"
-          description: "PSI {{ $value | printf \"%.3f\" }} against Wikipedia train."
 
       - alert: DistillateOutputDrift
         expr: distillate_drift_psi{reference="civil_start", feature="flag_rate"} >= 0.25

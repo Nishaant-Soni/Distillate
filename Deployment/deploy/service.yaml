@@ -1,0 +1,39 @@
+# Cloud Run service distillate-api (work plan v5 6.1). Concurrency and max instances are set by
+# Shivam's load test (Deployment/loadtest, reports/loadtest_*.json, int8 v1, 2026-12-04):
+#   - concurrency 4: one instance sustains 40 comments/s (30/s with a wide margin, p95 330 ms)
+#     and tops out near 39/s; at concurrency 2 it tops out near 27/s with higher latency at
+#     every rate (loadtest_sweep_c2.json)
+#   - max instances 5: the scale run went 1 -> 2 -> 5 instances from 2 to 50 comments/s with no
+#     errors and p95 under 270 ms (network included); 5 instances reach ~150-200/s, far above
+#     the 10/s target, and cap the cost
+#
+# setup_gcp.sh creates the service from this file once, with a placeholder image; deploy.sh then
+# replaces the image with each model version (gcloud run deploy --image keeps these settings).
+# To apply a change here to the running service without touching its image:
+#   gcloud run services update distillate-api --region us-east1 --concurrency 4 --max-instances 5 ...
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: distillate-api
+  labels:
+    app: distillate
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"     # 1 on Expo day
+        autoscaling.knative.dev/maxScale: "5"     # load test: 50/s on 5 with no errors
+        run.googleapis.com/cpu-throttling: "true"
+    spec:
+      serviceAccountName: distillate-api@distillate-mlops.iam.gserviceaccount.com
+      containerConcurrency: 4                     # CPU-bound; 4 beat 2 in the load test
+      timeoutSeconds: 30
+      containers:
+        # Placeholder until the first deploy.sh run (Cloud Run's sample, listens on $PORT).
+        - image: us-docker.pkg.dev/cloudrun/container/hello
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "2"
+              memory: 2Gi

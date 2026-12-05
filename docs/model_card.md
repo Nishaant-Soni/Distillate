@@ -10,6 +10,7 @@
 | 3 (teacher and soft labels) | Nishaant |
 | 4 (training) | Shivam |
 | 7 (sensitivity analysis) | Nishaant |
+| 13 (serving and deployment) | Nishaant |
 | 5 data facts | Praniti / Sai |
 
 ---
@@ -18,10 +19,12 @@
 
 - **Name:** `distillate-student` (MLflow registered model; aliases `staging` and `production`).
 - **Version:** `student-distilbert-mixed-5ep-20261112T210931Z` (code `80a4502`), registered
-  as **v1** of `distillate-student` on Nov 15, holding `@production`, and published in
-  Artifact Registry (`distillate-models`, package `distillate-student`, version 1). v2
-  (`minilm-mixed`, also passed the gate) holds `@staging`; the rollback was demonstrated by
-  promoting v2 to `@production` and moving it back to v1 (Model-Pipeline README section 5.2).
+  as **v1** of `distillate-student` on Nov 15, and published in Artifact Registry
+  (`distillate-models`, package `distillate-student`, version 1). In Phase 2, v1 held
+  `@production` and v2 (`minilm-mixed`, also passed the gate) `@staging`; the rollback was
+  demonstrated by promoting v2 to `@production` and moving it back to v1 (Model-Pipeline README
+  section 5.2). Since Dec 4, v3, v1's int8 package of this same model, holds both `@production`
+  and `@staging` and is what the live service runs (section 13).
   Training run: `358772663fc34a5e81275c3ed073e598` in the Kaggle session's store, copied to the
   team MLflow server as `ab34619a27e84b07aae044e3a414c0be` (its `kaggle_run_id` tag names the
   original), which is the run v1 links to.
@@ -33,7 +36,9 @@
 - **Training method:** knowledge distillation from a teacher (section 3) mixed with gold labels:
   `alpha * BCE(gold) + (1 - alpha) * T^2 * BCE(soft)`, with alpha = 0.343 and T = 3.71
   (tuned, section 4).
-- **Serving format:** ONNX (int8) behind FastAPI on Cloud Run (Phase 3).
+- **Serving format:** ONNX behind FastAPI on Cloud Run (section 13). Since Dec 4 the service
+  runs v1's int8 package (v3, `@production`, `src/student/quantize.py`), which passed the gate on
+  Cloud Run's own scores; v1's fp32 export served from Nov 24 to Dec 4 (section 13).
 - **Package contents:** `model.onnx`, `tokenizer/`, `thresholds.json`, `meta.json` (model
   version, training-data DVC hash, alpha, temperature, teacher_version,
   teacher_model_version, prompt_version, stack_sha256).
@@ -74,6 +79,7 @@ Besides the human (gold) labels, the student learns from **soft labels**: per-co
 | Rows labeled | 159,571 training comments, 20,000 test comments (the gate subset), 40,000 Civil Comments drift comments; 0 failed rows |
 | Labeling cost | about 9.4 T4 GPU-hours: 7.0 for training, 0.9 for the gate subset, 1.6 for drift (shard manifests) |
 | Held-out quality (gate subset) | mean AUC 0.982, PR-AUC 0.659, ECE 0.010 (weighted; table below) |
+| Cost as a service (H3) | one T4 sustains 6 comments/s; $25.00 per million comments on one instance, $30.00 at the 10 comments/s comparison point (2 instances; *Serving cost* below) |
 
 ### How a probability is read from the teacher
 
@@ -159,6 +165,33 @@ Per label, AUC / PR-AUC:
 * **Domain**: English Wikipedia talk-page comments. Over the same five labels the stack's mean AUC is 0.981 on the Wikipedia gate subset (weighted) and 0.924 on the Civil drift stream (unweighted). Civil gold labels are rater fractions thresholded at 0.5.
 * **Truncation** at 1,024 tokens (0.37% of training comments).
 * **Censored cells**: when one answer has no token in the top 20, its log-odds is a conservative bound (1,090 of 957,426 training cells, 0.11%).
+
+### Serving cost (H3)
+
+H3 compares serving the teacher with serving the student at the same request rate. This is the teacher's half: raw Qwen with the P2 zero-shot prompt (`p2-zs-v2b`), as labeling ran it. The stack's TF-IDF part costs almost nothing on a CPU, so the teacher's cost is Qwen's. The student's half, and the cost ratio next to the accuracy difference, are in Shivam's H3 report (`Deployment/loadtest/reports/h3_report.md`; section 13): at 10 comments/s the int8 student costs **$4.00** per million comments on one Cloud Run instance against the teacher's $30.00 (7.5×), with a gate-set mean AUC of 0.9841 against the stack's 0.9822. Source: `Model-Pipeline/reports/h3_teacher_cost.json`, built by `python -m src.teacher.h3_cost` from the two Kaggle sessions in `Model-Pipeline/artifacts/h3/` (notebook `Model-Pipeline/kaggle/20_teacher_cost_and_presets.ipynb`, code commit `5daa102`).
+
+**How it was measured.**
+* **Server:** vLLM 0.31.0's OpenAI-compatible server on one T4, with labeling's engine settings (fp16, maximum length 3,072, prefix caching, 20 log-probabilities, seed 42). One request is one comment's six prompts.
+* **Parity:** before the load, nine fixed inputs scored through the server matched the offline labeling code to within 0.007 in probability.
+* **Load:** 2,000 Civil drift comments, the traffic the service sees, sampled with seed 42 (ids in `h3_load_ids.csv`, no text). Arrivals were open-loop Poisson, at 0.5 to 8 comments per second for 5 minutes each, then a closed-loop run with 64 requests in flight for the ceiling.
+* **"Keeps up":** p95 latency at most 2 s, no errors, and at least 95% of the offered rate achieved.
+
+| | Result |
+|---|---|
+| Sustainable rate, one T4 | **6 comments/s**: p50 0.63 s, p95 1.88 s, p99 2.34 s, no errors |
+| The same rate for 30 minutes (second session) | 11,021 requests, 0 errors, achieved 6.12/s, p95 1.68 s, p99 2.84 s: **holds** |
+| Ceiling (64 in flight) | 7.47 and 7.86 comments/s in the two sessions, with p95 8.5 to 9.0 s; above about 6/s requests queue |
+| Price per instance | **$0.54/h**: T4 $0.35 plus an n1-standard-4 host $0.19 (GCP us-east1, on-demand list prices from the Cloud Billing Catalog API, Nov 19, 2026) |
+| Cost per million comments, one instance at 6/s | **$25.00** ($394 a month always on) |
+| At the 10 comments/s comparison point | **2 instances**, $1.08/h, **$30.00 per million comments** (83% use) |
+
+* **Below 6/s one instance is still needed,** so the cost per million rises as the rate falls: $30 at 5/s and $75 at 2/s.
+* **Caveats:**
+  * a T4, not an L4 (Kaggle's free tier has no L4);
+  * the load generator ran on `localhost` in the same session, so network time is left out, and it shared the host's CPUs with the server;
+  * the Kaggle host isn't an n1-standard-4, which is the machine a T4 would attach to on GCP;
+  * list prices, without sustained-use or committed-use discounts.
+* **None of the 2,000 comments reached the teacher's 1,024-token cap.**
 
 ### Lineage and reproduction
 
@@ -583,6 +616,18 @@ identity-term comments) chosen on a held-out slice, not on the bias set.
 - **Rare labels:** threat and identity_attack have few positives, so their metrics are noisy.
 - **Teacher dependence:** the soft labels blend a gold-trained TF-IDF model with Qwen, so they
   carry gold-label information; bias in either can pass into the student.
+- **int8 scores depend on the CPU:** ONNX Runtime's int8 kernels differ by processor, and
+  Cloud Run's instances run on more than one kind. Sending 2,000 gate comments 6 times each to
+  the int8 service (at least 5 instances), 75% got two different answers; the spread per
+  comment was median 0.0001, p99 0.047, max 0.08. A label's flag flipped between answers for
+  14 comments (0.7%), all of them marked `low_confidence` on every answer; the overall flag
+  flipped for 4 (0.2%). Ranking quality isn't affected (gate-set mean AUC 0.9841 scored on
+  Cloud Run, 0.9842 on a Mac). Source: `Model-Pipeline/reports/student/int8/`
+  (`instance_variation.json`, `cross_platform.json`).
+- **Retrains are fp32:** `retrain_dag` trains and registers v1's recipe unquantized, so a
+  retrain that wins promotion would serve at fp32's latency (p95 137 ms rather than 81 ms) and
+  be compared against int8's scores. Running `quantize.py` in the retrain job before the gate
+  closes this; not done in Phase 3.
 
 ## 11. License lineage
 
@@ -593,7 +638,7 @@ identity-term comments) chosen on a held-out slice, not on the bias set.
 | Civil Comments shift sample | Hugging Face: `google/civil_comments` | CC0 1.0 (section 3) |
 | Teacher LLM | Qwen3-4B-Instruct-2507 | Apache 2.0 (checked at the pinned revision) |
 | Student base model | `distilbert-base-uncased` (Hugging Face) | Apache 2.0 |
-| Llama Guard 3-1B | Benchmark only, never used for training | Llama 3.2 Community License (Nishaant to confirm with the Phase 3 benchmark) |
+| Llama Guard 3-1B | Optional comparison benchmark only (not run as of Nov 24); never used for training or serving | Llama 3.2 Community License (`llama3.2` on the Hugging Face model page, checked Nov 24, 2026); gated: access requires accepting the licence |
 
 Comment text is never redistributed: the repository and any public artifact hold only ids,
 scores and metrics.
@@ -604,6 +649,128 @@ scores and metrics.
 - Raw text stays in private storage (the DVC bucket and private Kaggle datasets shared only
   with teammates who accepted the competition rules).
 - Demo text is masked by default.
+
+## 13. Serving and deployment
+
+**What is live (Dec 4, 2026).** v3 (`student-distilbert-mixed-5ep-20261112T210931Z-int8`, v1's
+int8 package) serves 100% of the Cloud Run service `distillate-api` (us-east1) and holds
+`@production`. It was deployed on Dec 4 by `deploy.yml` (run 47388850102, tag `v3-72ae721`):
+the smoke test passed on all 50 reference inputs with a largest score difference of 0.00006,
+against the int8 package's tolerance of 0.01. The same day, a merge that pinned the serving
+image's dependencies redeployed it automatically (run 47396395884, revision
+`distillate-api-00017-saw`, tag `v3-bd14221`, largest difference 0.0).
+
+Before that, v1 (fp32) served from Nov 24 (`deploy.yml` run 45430423505, revision
+`distillate-api-00002-mib`, tag `v1-87bc9d0`, largest difference 0.0). Its tagged revision is
+kept (as are the later `v1-` revisions), so `rollback.sh --previous` can switch traffic back to
+it.
+
+**The service** (`Deployment/serving`, `Deployment/deploy/service.yaml`):
+
+- FastAPI over ONNX Runtime, serving the registered package unchanged: v3, v1's int8 ONNX
+  package (v1's fp32 export until Dec 4). One comment is scored at a time, truncated at the package's
+  `max_length` (256 tokens), with the same tokenizer and sigmoid as the pipeline's
+  `predict_onnx_logits`, so the service's scores equal the package's.
+- `POST /predict` returns `scores`, `flagged`, `flag`, `low_confidence` (section 2),
+  `model_version` and `latency_ms`; `GET /health` returns the model version. `/metrics` is off
+  on Cloud Run (`expose_metrics: auto`), since the endpoint would be public.
+- 2 vCPU and 2 GiB per instance, 4 requests at a time per instance, 0 to 5 instances, a 30 s
+  request timeout. Public (anyone may call it). Each client is limited to 12,000 requests a
+  minute (burst 200) per instance. Each caller gets its own limit: checked Dec 3 on a test
+  revision with no traffic (one instance, 5 a minute, burst 200). A laptop got 202 × 200, then
+  8 × 429, and 205 × 429 on a second run; straight after, all 10 requests from Cloud Shell got
+  200. So Google's front end puts the caller's own address last in `X-Forwarded-For`, and
+  `rate_limit.trusted_proxy_hops: 0` stays. The test tag was removed and the settings restored
+  afterwards (5 instances at most, no test variable); live v1 never got test traffic.
+- Logs follow section 12: one JSON line per request with `text_sha256`, `char_len` and the
+  scores, never the text.
+
+**How a version is deployed** (`Deployment/deploy/deploy.sh`, run by `.github/workflows/deploy.yml`
+by hand, by `model-ci` after the gate registers a version, by `retrain_dag` after a retrain passes
+the gate and promote_check (`repository_dispatch`, the closed loop), or on a change to the serving
+code; details in `Deployment/README.md` §2 deploy, §3 verify, §4.1 rollback):
+
+1. Resolve the version in the MLflow registry; it must have passed the gate (section 8) and be
+   published to Artifact Registry.
+2. Download the package and check every file against its SHA-256 in `meta.json`.
+3. Build the image with the package inside it (Cloud Build); the build fails on a broken
+   package.
+4. Deploy a revision with no traffic, tagged `v<version>-<commit>`.
+5. Smoke test the tagged revision: `/health`, then each reference input's scores within 0.0001
+   of the package's own, and the flags consistent with `thresholds.json`. A package can name
+   its own `smoke_tolerance` in `meta.json`, up to 0.02 (a larger one is rejected): the int8
+   package uses 0.01, because int8 scores differ slightly by CPU (Cloud Run's own instances
+   answered up to 0.004 apart on the reference inputs). Accuracy is the gate's job, not the
+   smoke test's: the int8 package passed the gate on predictions scored on Cloud Run.
+6. On a pass, move 100% of traffic to it and move `@production`. On a failure, nothing moves.
+
+Every attempt is recorded in `gs://distillate-mlops-data/deployments/deployments.jsonl`, which
+the demo's Status page reads.
+
+**Rollback** (`Deployment/deploy/rollback.sh --previous` or `--to <n>`): after checking that the
+target passed the gate and was published, moves traffic back to that version's revision first,
+then `@production` (Phase 2's `rollback_model.py`, which only
+accepts versions that passed the gate). The registry rollback was demonstrated in Phase 2
+(section 1). On the live service it hasn't been exercised yet: v1 is the only model revision
+so far.
+
+**Latency spot check** (Nov 24, one client sending requests one after another to a warm
+instance, the 50 neutral smoke-test inputs of 6 to 4,079 characters; not a load test):
+
+| | p50 | p95 | max |
+|---|---|---|---|
+| In the service (`latency_ms`: tokenizing and scoring) | 59 ms | 361 ms | 380 ms |
+| End to end, from a laptop in the US | 185 ms | 487 ms | 844 ms |
+
+The inputs over-represent long comments: their lengths are spread evenly up to the maximum,
+while 6.5% of training comments reach 256 tokens (Phase 2 report). Even so, the full-length
+time on Cloud Run's 2 vCPUs (about 360 to 380 ms) is well above Phase 2's measurement on
+Kaggle's CPU (p95 144 ms at 256 tokens, section 4). The 50 ms p95 budget is not met. The
+load test below, on the H3 load comments (Civil drift comments, as served), is the measurement
+to quote: fp32 v1 at p95 137 ms, int8 at 81 ms. This spot check's 361 ms is higher because its
+inputs run up to 4,079 characters.
+
+**Serving model decision and load test (Dec 3-4, 2026; Shivam).** Measured on Cloud Run
+(2 vCPU, 2 GiB, us-east1) with the teacher's 2,000 H3 load comments, on a private copy of the
+service (`Deployment/loadtest`, reports in `Deployment/loadtest/reports/`). Batch 1 at 2/s on
+one instance, server time (`latency_ms`):
+
+| Model | p50 | p95 | p99 | Gate |
+|---|---|---|---|---|
+| **int8 DistilBERT (v1 quantized, registered as v3)** | 17 ms | **81 ms** | 110 ms | passed, on scores from Cloud Run |
+| v2 MiniLM (fp32) | 25 ms | 128 ms | 183 ms | passed (Phase 2) |
+| v1 DistilBERT (fp32, served until Dec 4) | 38 ms | 137 ms | 160 ms | production until Dec 4 |
+
+- **Choice: int8.** Neither candidate meets 50 ms, so the faster one that passes the gate is
+  chosen, with its measured p95 of 81 ms. Its validation mean AUC is 0.00011 below fp32's
+  (limit 0.002). Because int8 scores depend on the CPU (section 10), its gate ran on
+  predictions scored by the serving image on Cloud Run: gate-set mean AUC 0.9841 against
+  v1's 0.9845 (limit 0.9795), every per-label PR-AUC within tolerance, no bias slice over a
+  limit (`Model-Pipeline/reports/student/int8/gate_report_cloud_run.md`). H2 mean AUC 0.9377
+  against fp32's 0.9399.
+- **One instance** (concurrency 4): keeps up to 40 comments/s and tops out near 39/s; at
+  concurrency 2 it tops out near 27/s. **Scaling:** from 2 to 50 comments/s the service went
+  from 1 to 5 instances with no errors and p95 at most 267 ms (network included). `service.yaml`
+  keeps concurrency 4 and at most 5 instances.
+- **Smoke test:** the int8 package names `smoke_tolerance` 0.01 (step 5 above).
+
+**Demo** (`Deployment/frontend`, Cloud Run service `distillate-frontend`): *Try it* calls the
+live API and shows the scores, thresholds and flags, with the text masked by default; its
+preset comments also show the teacher stack's cached scores for comparison. *Status* shows
+the registry's `@production` and `@staging`, the deployment and retraining records, and where
+the Grafana dashboards are (Grafana runs on the ops VM, whose address changes at each start, so
+there is no fixed link).
+
+**Monitoring** (`Deployment/monitoring`, `Deployment/README.md` section 4.3): no sidecar. The
+service's latency, requests, errors and instances come from Cloud Run's built-in metrics; the
+canary and drift metrics are pushed to a Pushgateway by `drift_ingest_dag`. Grafana on the ops
+VM reads both and sends alerts to Slack, including p95 latency above 300 ms (sustained) and more
+than 5% of requests answered 5xx. It runs only while the ops VM is on.
+
+**Not live yet:** retraining on the drift stream (`Model-Pipeline/docs/retraining.md`: a
+candidate replaces production only if `promote_check` finds it better on the held-out drift
+batch). The trigger (`check_thresholds`) is merged; `retrain_dag` (#70) isn't yet, so the first
+closed loop hasn't run.
 
 ## Changelog
 
@@ -621,3 +788,10 @@ scores and metrics.
 | 2026-11-15 | Section 1: registered as v1 (`@staging`, `@production`, Artifact Registry version 1) and the training run's server copy; section 8: production now exists (Nishaant) |
 | 2026-11-15 | Section 4: the selected run's id on the team server, with the Kaggle id it came from (Nishaant) |
 | 2026-11-15 | Section 1: v1 holds `@production`, v2 (`minilm-mixed`) `@staging`; the rollback demonstration (Nishaant) |
+| 2026-11-21 | Section 3: the teacher's serving cost (H3) on one T4, with the 30-minute stability run, and a row in *At a glance* (Nishaant) |
+| 2026-11-24 | Section 13 (serving and deployment): what is live, the service, the deploy and rollback steps, a latency spot check, the demo, what isn't live yet; section 1: v1 serves the fp32 export (no int8 package yet); section 11: Llama Guard 3-1B's licence confirmed, benchmark not run (Nishaant) |
+| 2026-12-03 | Section 13: the `retrain_dag` deploy trigger, the rollback's target check, and a pointer to `Deployment/README.md` (Ruchita's review) (Nishaant) |
+| 2026-12-03 | Section 13: the rate limit counts each caller separately (Ruchita's `X-Forwarded-For` check on a test revision) (Nishaant) |
+| 2026-12-04 | Section 13: the serving model decision (int8, p95 81 ms), its gate on Cloud Run's scores, the load test, the per-package smoke tolerance; section 10: int8 scores depend on the CPU (instance-to-instance measurement), retrains are fp32; section 3: the student's H3 half; section 1 (Shivam) |
+| 2026-12-04 | Section 13: the Nov 24 spot check points to the load test as the figure to quote (Nishaant) |
+| 2026-12-04 | Sections 1 and 13: v3 (int8) live and `@production` since Dec 4, with its deploy runs; v1's fp32 export as the earlier serving model; monitoring as built (no sidecar: Cloud Run metrics and a Pushgateway into Grafana, alerts to Slack); retraining not live until `retrain_dag` (#70) merges (Nishaant) |

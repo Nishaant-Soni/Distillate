@@ -1,11 +1,26 @@
-# Grafana provisioning for the local draft stack (docker-compose.yml): the Prometheus data
-# source, with the fixed uid the dashboard JSON points at, and the dashboard folder.
+# Grafana's two data sources (work plan v5, 6.1: "Grafana on the ops VM has two data sources
+# (Google Cloud Monitoring and Prometheus) and one set of dashboards"). Fixed uids, which the
+# dashboard JSON and the alert rules point at.
 apiVersion: 1
 
 datasources:
+  # Model and drift metrics: what the canary and drift_ingest_dag push to the Pushgateway.
   - name: Prometheus
     uid: prometheus
     type: prometheus
     access: proxy
     url: http://prometheus:9090
     isDefault: true
+
+  # Service metrics: Cloud Run's built-in metrics for distillate-api (latency, requests, errors,
+  # instances), with no code in the service (v5 2.4). On the ops VM, Grafana signs in as the VM's
+  # service account through the metadata server (authenticationType gce), which has Monitoring
+  # Viewer and the cloud-platform scope (setup_gcp.sh), so there is no key file. On a laptop
+  # there is no metadata server, so these panels stay empty locally.
+  - name: Google Cloud Monitoring
+    uid: cloud-monitoring
+    type: stackdriver
+    access: proxy
+    jsonData:
+      authenticationType: gce
+      defaultProject: distillate-mlops

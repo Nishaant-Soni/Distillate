@@ -1,0 +1,23 @@
+# Prometheus config for the OPS VM (distillate-ops), loaded by ../../ops/monitoring.ops.yaml in
+# place of prometheus.yml. No mock: on the VM, Prometheus scrapes the Pushgateway, where the
+# canary and drift_ingest_dag push their metrics after each batch.
+#
+# The serving API's own metrics aren't scraped from here (work plan v5 2.4 and 6.1): on Cloud Run,
+# service metrics (latency, requests, errors, instances) come from Cloud Run's built-in Cloud
+# Monitoring metrics, which Grafana reads through its Google Cloud Monitoring data source. No
+# sidecar. /metrics on the service is kept for local docker-compose runs (prometheus.yml).
+# Without a "distillate" job, DistillateServiceDown has no up{} series and stays quiet here.
+
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/alert_rules.yml
+
+scrape_configs:
+  - job_name: pushgateway
+    # honor_labels keeps the job label each push carries (distillate_canary, distillate_drift).
+    honor_labels: true
+    static_configs:
+      - targets: ["pushgateway:9091"]

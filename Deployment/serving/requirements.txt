@@ -1,0 +1,48 @@
+# Serving image (serve.Dockerfile). The model-side pins match Model-Pipeline/requirements-pipeline.txt,
+# so the service tokenizes and runs the ONNX graph exactly as the package's own checks did.
+onnxruntime==1.31.1
+transformers==5.20.2     # AutoTokenizer only; no torch in the serving image
+tokenizers==0.23.3
+numpy==2.5.4
+fastapi==0.165.0
+# FastAPI's telemetry pulls this in unpinned; 1.46.0 (Dec 4, 2026) changed get_logger() and
+# breaks fastapi 0.165.0 on every request (TypeError). Keep it with fastapi when upgrading.
+opentelemetry-api==1.45.3
+starlette==1.10.0
+uvicorn==0.54.0
+prometheus-client==0.26.0
+pyyaml==6.0.4
+
+# Transitive dependencies, pinned to the set in the last image that passed its smoke test
+# (Cloud Build 51dccccd, 2026-12-04 05:22 UTC). Unpinned, a new release can break a rebuild of
+# an unchanged package: opentelemetry-api 1.46.0 (Dec 4) made every request through
+# fastapi 0.165.0's telemetry fail with HTTP 500, which failed v3's deploy smoke test.
+annotated-doc==0.0.7
+annotated-types==0.8.0
+anyio==4.16.0
+click==8.5.1
+filelock==4.3.2
+flatbuffers==25.12.19
+fsspec==2026.9.0
+h11==0.16.0
+hf-xet==1.8.0
+httpcore2==2.17.1
+httpx2==2.17.1
+huggingface-hub==2.5.0
+idna==3.21
+markdown-it-py==4.3.0
+mdurl==0.1.2
+packaging==26.4
+protobuf==7.36.2
+pydantic-core==2.50.5
+pydantic==2.14.4
+pygments==2.21.0
+regex==2026.12.2
+rich==15.0.0
+safetensors==0.8.0
+shellingham==1.5.4
+tqdm==4.70.1
+truststore==0.10.5
+typer==0.29.3
+typing-extensions==4.16.0
+typing-inspection==0.4.5
