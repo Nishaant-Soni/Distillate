@@ -175,6 +175,7 @@ retrain:
   # Where and on what the training job runs: change these four (and scheduling_strategy) to resubmit
   # elsewhere if a spot GPU is preempted or a region has no capacity. GPU quota (Nov 30):
   #   spot T4: us-east1, us-central1, us-west1   on-demand T4: us-east1 (1)   spot A100 (8): us-central1
+  #   Recorded run: region us-east1, scheduling_strategy null (on-demand, can't be preempted).
   #   A100: machine_type a2-highgpu-1g, accelerator_type NVIDIA_TESLA_A100, accelerator_count 1
   # The image and bucket stay in us-east1; a job in another region reads them across regions.
   region: us-central1                          # the largest region, for the test run
@@ -185,7 +186,7 @@ retrain:
   machine_type: n1-standard-4
   accelerator_type: NVIDIA_TESLA_T4            # null: CPU only (the retrain recipe won't finish in job_timeout_h)
   accelerator_count: 1
-  scheduling_strategy: SPOT                    # SPOT (can be preempted: the job ends failed) or ON_DEMAND (us-east1 only)
+  scheduling_strategy: SPOT                    # SPOT (can be preempted: the job ends failed); null or STANDARD: on-demand (us-east1 only; ON_DEMAND is deprecated)
   poll_s: 60                                   # how often to check the Vertex AI job
   job_timeout_h: 5
   config: configs/student.yaml

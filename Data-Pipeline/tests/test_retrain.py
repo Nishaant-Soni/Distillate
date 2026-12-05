@@ -223,6 +223,8 @@ def test_the_job_spec_matches_model_ci(cfg):
     assert spec["out_dir"] == "/gcs/distillate-mlops-data/ci/retrain/retrain-x"
     script = spec["command"][-1]
     assert script.startswith("python -m src.pipeline.fetch_data --out /tmp/processed")
+    # the training batches and the held-out one, which fetch_data copies into civil/drift/
+    assert "--drift-batches 0 1 2 3 4 5 &&" in script
     assert "python -m src.pipeline.run --config configs/student.yaml" in script
     assert "'retrain.drift_batches=[0,1,2,3,4]' retrain.holdout_batch=5" in script
     assert "paths.out_dir=/gcs/distillate-mlops-data/ci/retrain/retrain-x" in script
@@ -280,8 +282,8 @@ def test_production_moved_since_the_batch_was_scored_rescores_it(cfg, live, monk
     stored_scores(cfg, 5, "older-model")
     scored = []
 
-    def score(batch, service):
-        scored.append(len(batch))
+    def score(batch, service, workers=1):
+        scored.append((len(batch), workers))
         return pd.DataFrame({"id": ["a", "b"], "model_version": ["prod-1"] * 2,
                              **{f"score_{label}": [0.2, 0.8] for label in LABELS}})
 
@@ -290,15 +292,33 @@ def test_production_moved_since_the_batch_was_scored_rescores_it(cfg, live, monk
     monkeypatch.setattr(retrain.drift_ingest, "score_batch", score)
     run = retrain.run_all(cfg)
     promote = run["steps"]["promote_check"]
-    assert promote["rescored"] is True and scored == [2]
+    assert promote["rescored"] is True
+    assert scored == [(2, int(cfg["drift_ingest"].get("workers", 8)))]
     check = fake.ran("src.pipeline.promote_check")[0]
     assert check[check.index("--production") + 1].endswith("production_batch_05.parquet")
+
+
+def test_an_attacked_holdout_batch_is_rescored_on_its_clean_text(cfg, live, monkeypatch):
+    # stored scores from the current @production, but on the obfuscation scenario's text
+    fake, _ = live
+    state = Path(cfg["drift_ingest"]["state_file"])
+    data = json.loads(state.read_text())
+    data["batches"]["5"] = {"batch": 5, "scenario": {"kind": "obfuscation", "share": 0.3}}
+    state.write_text(json.dumps(data))
+    released = []
+    monkeypatch.setattr(retrain.drift_ingest, "release_batch", lambda dcfg, k: (
+        released.append(k) or pd.DataFrame({"id": ["a", "b"], "text": ["x", "y"]})))
+    monkeypatch.setattr(retrain.drift_ingest, "score_batch", lambda b, s, workers=1: pd.DataFrame(
+        {"id": ["a", "b"], "model_version": ["prod-1"] * 2,
+         **{f"score_{label}": [0.2, 0.8] for label in LABELS}}))
+    run = retrain.run_all(cfg)
+    assert run["steps"]["promote_check"]["rescored"] is True and released == [5]
 
 
 def test_a_live_service_not_yet_on_production_stops_the_check(cfg, live, monkeypatch):
     stored_scores(cfg, 5, "older-model")
     monkeypatch.setattr(retrain.drift_ingest, "release_batch", lambda dcfg, k: pd.DataFrame())
-    monkeypatch.setattr(retrain.drift_ingest, "score_batch", lambda b, s: pd.DataFrame(
+    monkeypatch.setattr(retrain.drift_ingest, "score_batch", lambda b, s, workers=1: pd.DataFrame(
         {"id": ["a"], "model_version": ["older-model"]}))
     with pytest.raises(retrain.RetrainError, match="wait for the deploy"):
         retrain.run_all(cfg)
@@ -324,14 +344,14 @@ def test_region_machine_and_gpu_come_from_the_config(cfg, live):
     fake, _ = live
     cfg["retrain"].update(region="us-west1", machine_type="a2-highgpu-1g",
                           accelerator_type="NVIDIA_TESLA_A100", accelerator_count=1,
-                          scheduling_strategy="ON_DEMAND")
+                          scheduling_strategy="STANDARD")
     retrain.run_all(cfg)
     assert "--region=us-west1" in fake.ran("custom-jobs create")[0]
     assert "--region=us-west1" in fake.ran("custom-jobs describe")[0]
     assert fake.job_config["workerPoolSpecs"][0]["machineSpec"] == {
         "machineType": "a2-highgpu-1g", "acceleratorType": "NVIDIA_TESLA_A100",
         "acceleratorCount": 1}
-    assert fake.job_config["scheduling"] == {"strategy": "ON_DEMAND"}
+    assert fake.job_config["scheduling"] == {"strategy": "STANDARD"}
 
 
 def test_without_an_accelerator_the_job_is_cpu_only_and_on_demand(cfg, live):

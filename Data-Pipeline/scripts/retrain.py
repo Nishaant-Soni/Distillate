@@ -221,8 +221,14 @@ def job_spec(cfg: dict[str, Any], run: dict[str, Any], image: str | None = None)
             "pipeline.data_dir=/tmp/processed", "paths.official_dir=/tmp/processed/wikipedia",
             f"paths.out_dir={out_dir}"]
     tables = " ".join(rcfg.get("fetch_tables", ["train", "val", "gate", "bias"]))
-    script = (f"python -m src.pipeline.fetch_data --out /tmp/processed --tables {tables}"
-              f" && python -m src.pipeline.run --config {rcfg['config']} --set "
+    # the drift batches it trains on plus the held-out one (0 .. n-2), into civil/drift/
+    plan = run["steps"].get("pull_data", {})
+    drift = [*plan.get("drift_batches", []),
+             *([plan["holdout_batch"]] if plan.get("holdout_batch") is not None else [])]
+    fetch = f"python -m src.pipeline.fetch_data --out /tmp/processed --tables {tables}"
+    if drift:
+        fetch += " --drift-batches " + " ".join(str(k) for k in drift)
+    script = (fetch + f" && python -m src.pipeline.run --config {rcfg['config']} --set "
               + " ".join(shlex.quote(s) for s in sets))
     return {
         "project": rcfg["project"], "region": rcfg["region"],
@@ -253,7 +259,8 @@ def _job_config(spec: dict[str, Any], data_rev: str | None) -> dict[str, Any]:
         "machineSpec": machine, "replicaCount": 1,
         "containerSpec": {"imageUri": spec["image"], "command": spec["command"], "env": env}}]}
     if spec.get("scheduling_strategy"):
-        # SPOT: the job can be preempted, and then ends JOB_STATE_FAILED like any failed job
+        # SPOT: the job can be preempted, and then ends JOB_STATE_FAILED like any failed job.
+        # null (no scheduling block) is on-demand; ON_DEMAND itself is deprecated.
         config["scheduling"] = {"strategy": spec["scheduling_strategy"]}
     return config
 
@@ -371,12 +378,21 @@ def production_scores(cfg: dict[str, Any], run: dict[str, Any], k: int,
     serving @production then, else a fresh rescore of the batch through the live service."""
     dcfg = cfg["drift_ingest"]
     stored = resolve(dcfg["reports_dir"]) / "predictions" / f"batch_{k:02d}.parquet"
-    if stored.exists() and _served_version(stored) == model_version:
+    # An attacked batch (drift_ingest.scenario) was scored on its disguised text, while the
+    # candidate is scored on the clean file, so its stored scores can't be compared.
+    record = drift_ingest.load_state(dcfg).get("batches", {}).get(str(k)) or {}
+    attacked = bool(record.get("scenario"))
+    if stored.exists() and not attacked and _served_version(stored) == model_version:
         return stored, False
-    logger.info("batch %d was scored by %s, not @production (%s): rescoring it", k,
-                _served_version(stored) if stored.exists() else "nothing", model_version)
+    if attacked:
+        logger.info("batch %d was scored with the %s scenario on: rescoring its clean text", k,
+                    record["scenario"].get("kind", "demo"))
+    else:
+        logger.info("batch %d was scored by %s, not @production (%s): rescoring it", k,
+                    _served_version(stored) if stored.exists() else "nothing", model_version)
     scores = drift_ingest.score_batch(drift_ingest.release_batch(dcfg, k),
-                                      drift_ingest.get_service(dcfg))
+                                      drift_ingest.get_service(dcfg),
+                                      workers=int(dcfg.get("workers", 8)))
     served = scores["model_version"].astype(str).unique()
     if list(served) != [model_version]:
         raise RetrainError(f"the live service serves {sorted(served)}, but @production is "
