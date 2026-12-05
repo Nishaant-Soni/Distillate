@@ -64,7 +64,7 @@ flowchart LR
 | Serving | FastAPI and ONNX Runtime on Cloud Run (CPU, 0 to 5 instances), deployed by `deploy.sh`: checksum check, a no-traffic revision, a smoke test, then traffic |
 | CI/CD | GitHub Actions: model-ci trains a candidate on Vertex AI and gates it; `deploy.yml` deploys a registered version, a retrain's request, or a serving-code change |
 | Monitoring | Cloud Run's metrics through Cloud Monitoring; canary and drift metrics through a Pushgateway into Prometheus; Grafana dashboards and alerts to Slack |
-| Retraining | `check_thresholds` (input drift PSI at least 0.25, with a cooldown) starts `retrain_dag`, which retrains on the drift batches; a candidate replaces production only if it passes the gate and beats production on a held-out batch. The trigger is live; the complete `retrain_dag` lands with #70 |
+| Retraining | `check_thresholds` (input drift PSI at least 0.25, with a cooldown) starts `retrain_dag`, which retrains on the drift batches; a candidate replaces production only if it passes the gate and beats production on a held-out batch. The trigger and `retrain_dag` are both live (#70) |
 | Demo | Streamlit app on Cloud Run: Try it (masked text, verdict, per-label scores) and Status (registry, deployments, retraining) |
 
 **Results** (details in the [model card](docs/model_card.md)):
@@ -74,7 +74,8 @@ flowchart LR
 | Gate set (Wikipedia), mean AUC | 0.9845 (fp32 student), 0.9841 (int8, served) |
 | Civil Comments (a different site), mean AUC | 0.9399; distillation adds +0.027 over training on human labels alone |
 | What the LLM adds | +0.033 AUC on Civil, stack labels against TF-IDF labels alone |
-| Serving latency, Cloud Run | p95 81 ms (int8) against 137 ms (fp32) |
+| Serving latency, Cloud Run | p95 81 ms (int8) against 137 ms (fp32): server time in the load test, one comment per request; about 180 ms end to end from a US laptop |
+| Bias (paired BPSN AUC against training on human labels alone) | Soft labels raise false alarms on Black and White identity mentions (black −0.039, white −0.053) and lower them for sexual orientation (+0.026); the model passes the gate's bias check. Details: [bias report](Model-Pipeline/reports/bias/bias_report_phase2.md) |
 | Serving cost at 10 comments/s | $4.00 per million comments (student) against $30.00 (teacher), 7.5× |
 
 ## Data
