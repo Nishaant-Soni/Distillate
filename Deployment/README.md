@@ -143,8 +143,38 @@ deploy it with `deploy.sh --version <n>`. Exit codes: 0 rolled back, 2 usage, 3 
 smoke-tests it, and **never** gives it traffic or `@production`. With a deliberately broken
 package, the smoke test fails and nothing moves:
 
-TODO (Ruchita): the recorded run (command, smoke test output, the `deployments.jsonl` line and
-the Slack message).
+**Recorded run (Dec 4, 2026).** A copy of the v1 package with one expected score changed
+(input 0's toxicity raised by 0.2 in `reference_outputs.json`), deployed with
+`deploy.sh --package-dir <copy> --label degraded`:
+
+- The image built and the revision `distillate-api-00009-nin` deployed with **no traffic**,
+  tagged `degraded-1cd2048`.
+- **Smoke test FAILED**: 50 inputs checked, 1 problem: input 0's toxicity, service 0.000318 vs
+  package 0.200318 (difference 0.2 against the 1e-4 tolerance).
+- `deploy.sh` exited with **1** ("smoke test failed"): "traffic and @production stay on the
+  previous version".
+- Afterwards, `/health` still returned v1 (`student-distilbert-mixed-5ep-20261112T210931Z`)
+  and v1's revision (`distillate-api-00002-mib`) still had 100% of traffic.
+- `deployments.jsonl` recorded `"status": "smoke-failed"`, `"step": "smoke-test"`,
+  `"tag": "degraded-1cd2048"`, `"smoke": {"passed": false, "n_inputs": 50, "max_abs_diff": 0.2}`.
+
+The test revision's tag was removed afterwards; the image is left for the end-of-project cleanup.
+
+**What this proves, and what it doesn't.** The smoke test blocks a package whose served scores
+don't match its own reference outputs: a broken export, the wrong tokenizer, a corrupted file,
+quantization drift. It doesn't judge accuracy: a worse model that is consistent with itself
+passes it (Shivam's `minilm-1cd2048` test passed on Dec 4 at 02:54 UTC). Worse models are stopped
+earlier, by the gate before a version is registered (section 2, step 1) and, for retrains, by
+promote_check (section 4.5).
+
+**A real case the same day.** Shivam's first int8 package (`int8-1cd2048`, Dec 4, 02:51 UTC)
+failed this same check on its own: largest difference 0.0038 against the 1e-4 tolerance, because
+int8 scores differ slightly between CPUs. A package can now name its own `smoke_tolerance` in
+`meta.json` (int8: 0.01, at most 0.02; #91), and v3, the int8 package, passed at 0.00006.
+
+**Slack.** `deploy.sh` posts its result to Slack when `SLACK_WEBHOOK_URL` is set; without it, the
+message is only logged. `deploy.yml` passes the repository secret of that name, so CI deploys post
+once the secret is set.
 
 ### 4.3 Monitoring and alert thresholds (Sai)
 
