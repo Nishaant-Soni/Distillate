@@ -160,6 +160,22 @@ package, the smoke test fails and nothing moves:
 
 The test revision's tag was removed afterwards; the image is left for the end-of-project cleanup.
 
+**What this proves, and what it doesn't.** The smoke test blocks a package whose served scores
+don't match its own reference outputs: a broken export, the wrong tokenizer, a corrupted file,
+quantization drift. It doesn't judge accuracy: a worse model that is consistent with itself
+passes it (Shivam's `minilm-1cd2048` test passed on Dec 4 at 02:54 UTC). Worse models are stopped
+earlier, by the gate before a version is registered (section 2, step 1) and, for retrains, by
+promote_check (section 4.5).
+
+**A real case the same day.** Shivam's first int8 package (`int8-1cd2048`, Dec 4, 02:51 UTC)
+failed this same check on its own: largest difference 0.0038 against the 1e-4 tolerance, because
+int8 scores differ slightly between CPUs. A package can now name its own `smoke_tolerance` in
+`meta.json` (int8: 0.01, at most 0.02; #91), and v3, the int8 package, passed at 0.00006.
+
+**Slack.** `deploy.sh` posts its result to Slack when `SLACK_WEBHOOK_URL` is set; without it, the
+message is only logged. `deploy.yml` passes the repository secret of that name, so CI deploys post
+once the secret is set.
+
 ### 4.3 Monitoring and alert thresholds (Sai)
 
 Details, every rule and the reasoning behind each threshold: [`monitoring/thresholds.md`](monitoring/thresholds.md)
