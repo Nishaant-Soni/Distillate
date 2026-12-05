@@ -138,8 +138,9 @@ CI (`.github/workflows/model-pipeline-ci.yml`) runs `ruff check src tests` and t
 ### 1.10 Phase 3: serving cost, student against teacher (H3)
 
 **Result: at 10 comments/s the teacher costs 7.5× as much to serve as the student, $30.00 against
-$4.00 per million comments,** while the student's gate-set mean AUC is 0.9841 against the stack
-teacher's 0.9822 (model card section 3, *Serving cost (H3)*). The student's side is Shivam's:
+$4.00 per million comments,** while the served student's gate-set mean AUC is 0.9841 (v3, the
+int8 package, scored on Cloud Run; the fp32 v1 of section 3 scores 0.9845) against the stack
+teacher's 0.9822 on its gate subset (model card section 3, *Serving cost (H3)*). The student's side is Shivam's:
 the int8 student on one Cloud Run instance (2 vCPU, 2 GiB), measured over HTTPS with network
 time included (`Deployment/loadtest/reports/h3_report.md`). This section is the teacher's side:
 raw Qwen (the P2 zero-shot prompts, which is what the stack's cost is: its TF-IDF part is
