@@ -42,7 +42,7 @@
 - **Package contents:** `model.onnx`, `tokenizer/`, `thresholds.json`, `meta.json` (model
   version, training-data DVC hash, alpha, temperature, teacher_version,
   teacher_model_version, prompt_version, stack_sha256).
-- **Owners:** Distillate team, MLOps (DADS / IE 7305).
+- **Owners:** Distillate team, IE7374 Machine Learning Operations.
 - **Contact:** open an issue on the project repository (`Nishaant-Soni/Distillate`).
 
 ## 2. Intended use
