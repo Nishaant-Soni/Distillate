@@ -1,7 +1,26 @@
 # Distillate deployment (Phase 3)
 
-How the selected student is served on Cloud Run, released, checked and rolled back. Each
-component has its own README for the details:
+How the selected student is served on Cloud Run, released, checked and rolled back.
+
+**Cloud deployment on Google Cloud Platform** (project `distillate-mlops`, region `us-east1`),
+not edge:
+
+| Role | GCP service |
+|---|---|
+| Serving the model (the `distillate-api` endpoint) and the demo app | **Cloud Run** |
+| Building the serving and demo-app images | Cloud Build (the training image is built in GitHub Actions) |
+| Model packages and images | Artifact Registry (`distillate-models`, `distillate-images`) |
+| Training and retraining jobs | Vertex AI custom jobs |
+| Model registry and experiment tracking | MLflow on a Compute Engine VM |
+| Pipelines (drift ingestion, retraining) and Grafana | Airflow and the monitoring stack on the ops VM (Compute Engine) |
+| Service metrics, logs and secrets | Cloud Monitoring, Cloud Logging, Secret Manager |
+
+Deploys are automated: GitHub Actions (`.github/workflows/deploy.yml`) runs `deploy/deploy.sh`
+when a new model version passes the gate, when retraining asks for it, or when the serving code
+changes (section 2). Even though this isn't an edge deployment, the served model is optimised:
+distilled from a large teacher, then quantized to int8 (section 5).
+
+Each component has its own README for the details:
 
 | Folder | What it is | Owner |
 |---|---|---|
