@@ -192,8 +192,10 @@ int8 scores differ slightly between CPUs. A package can now name its own `smoke_
 `meta.json` (int8: 0.01, at most 0.02; #91), and v3, the int8 package, passed at 0.00006.
 
 **Slack.** `deploy.sh` posts its result to Slack when `SLACK_WEBHOOK_URL` is set; without it, the
-message is only logged. `deploy.yml` passes the repository secret of that name, so CI deploys post
-once the secret is set.
+message is only logged. `deploy.yml` and `model-ci.yml` pass the repository secret of that name,
+which is set (Dec 5, from `slack-webhook-url` in Secret Manager; a test message arrived), so CI
+deploys and model-ci runs post to Slack. The ops VM's Airflow and Grafana alerts use the same
+webhook from Secret Manager.
 
 ### 4.3 Monitoring and alert thresholds (Sai)
 
