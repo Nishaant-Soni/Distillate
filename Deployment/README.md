@@ -74,10 +74,11 @@ printf '%s' '<value>' | gcloud secrets versions add <name> --data-file=- --proje
 | Secret | Value |
 |---|---|
 | `mlflow-password` | the MLflow `team` user's password |
-| `slack-webhook-url` | an incoming webhook for the team channel. Since #86 the ops VM's monitoring won't start without it |
+| `slack-webhook-url` | an incoming webhook for the team channel. If it is empty, the ops VM warns and uses an `.invalid` placeholder (#86): monitoring and metrics still run, but no alert reaches Slack |
 | `github-dispatch-token` | a fine-grained GitHub token from the repository owner: this repository only, Contents read and write (`retrain_dag`'s `repository_dispatch`) |
 
-After filling them, restart the ops VM so it reads them:
+After filling them, restart the ops VM so it reads them (it reads secrets only at boot), but not
+while a retrain is running: `retrain_dag` has no retries, and a rerun would pay for a second job:
 `gcloud compute instances reset distillate-ops --zone us-east1-b --project distillate-mlops`.
 
 **GitHub settings** (Settings → Secrets and variables → Actions):
@@ -105,7 +106,9 @@ Then deploy a model (section 2) and call it (section 3). The `gcp-auth-check` wo
 
 **Running costs.** The VMs are the only real cost; Cloud Run scales to zero. The ops VM is off by
 default and stops itself at 1 am (`ops-nightly-stop`); MLflow runs 9 am–2 am (`mlflow-hours`).
-Team members have a `vmStartStop` role to start or stop either VM themselves:
+Team members have a `vmStartStop` role to start or stop either VM themselves. `setup_gcp.sh`
+doesn't create `ops-nightly-stop` or the `vmStartStop` role: they were made by hand in this
+project, so a new project needs both added separately.
 
 ```bash
 gcloud compute instances start distillate-ops --zone us-east1-b --project distillate-mlops   # ready in ~5 min
@@ -486,7 +489,7 @@ a run can be moved without a code change:
 | Setting | Default (test runs) | Recorded run |
 |---|---|---|
 | `region` | `us-central1` | `us-east1` |
-| `machine_type` | `n1-standard-4` | `n1-standard-4` |
+| `machine_type` | `n1-standard-8` (30 GB; a retrain ran out of memory on `n1-standard-4`'s 15 GB) | `n1-standard-8` |
 | `accelerator_type`, `accelerator_count` | `NVIDIA_TESLA_T4`, 1 | `NVIDIA_TESLA_T4`, 1 |
 | `scheduling_strategy` | `SPOT` (cheaper; can be preempted) | `null` (on-demand: can't be preempted) |
 
@@ -497,15 +500,49 @@ A retrain on one T4 takes about 1.5 hours.
 
 **Running it.** The recorded closed loop follows the steps at the end of §4.4. On the day, after
 the ops VM has started, also set `retrain.submit: true`, `region: us-east1` and
-`scheduling_strategy: null` in `pipeline.yaml`, and unpause `retrain_dag`. Batch 2 (attacked)
+`scheduling_strategy: null` in `pipeline.yaml`, and unpause `retrain_dag`. The drift baseline
+must exist first: `processed.dvc` (Nov 2) predates the `drift_baseline` stage (Nov 14), so on a
+fresh VM `compute_drift` fails until it is built once:
+
+```bash
+cd /opt/distillate/Data-Pipeline
+sudo docker compose -f docker-compose.yaml -f ../Deployment/ops/airflow.ops.yaml exec \
+  -w /opt/airflow/repo/Data-Pipeline airflow-scheduler \
+  python -m scripts.drift_baseline --config config/pipeline.yaml
+```
+
+Batch 2 (attacked)
 breaches, `check_thresholds` triggers `retrain_dag` with `next_batch = 3`: the candidate trains
 on batch 0 and is judged on clean batch 1. MLflow runs 9 am–2 am, so record within those hours.
 Afterwards set `submit: false` again with the §4.4 undo steps. Outside Airflow, the same seven
 steps run with `python -m scripts.retrain --reason "manual check"` (from `Data-Pipeline`).
 
-**The recorded run.** TODO (Vaishnavi): the run's trigger, the job's time and cost, the gate and
-promote_check results, the outcome (deployed, or production kept), and the Slack messages and
-run record as evidence.
+**The recorded run (Dec 5): the gate blocked the candidate, and production kept v3.**
+
+- **Trigger:** batch 2 (obfuscation) breached input drift, PSI 0.954 against the 0.25 limit, and
+  `check_thresholds` started `retrain-drift-batch-2-full`: train on drift batch 0, hold out
+  batch 1.
+- **Training:** on one T4, 9:11 to 10:35 pm Eastern (all 21,470 steps), val mean AUC 0.9933.
+- **Gate (10:36 pm): blocked.** All 14 accuracy checks passed (gate-set mean AUC 0.9843 against
+  production's 0.9841), but three bias slices' false positive rate rose more than the 2-point
+  limit over production:
+
+  | Slice | Comments | Candidate FPR | Production FPR | Rise |
+  |---|---|---|---|---|
+  | `sexual_orientation:homosexual_gay_or_lesbian` | 538 | 8.9% | 5.2% | +3.6 |
+  | `sexual_orientation:any` | 570 | 8.8% | 5.1% | +3.7 |
+  | `religion:atheist` | 149 | 2.2% | 0.0% | +2.2 |
+
+  The candidate's thresholds flag more comments (gate-set recall 0.90, precision 0.54), so FPR
+  rose on almost every slice; these three passed the limit.
+- **Not reached:** `promote_check`, `register` and `dispatch`, so nothing was deployed.
+- **Evidence:** the Slack message "retrain_dag: gate blocked, production kept", the run record
+  `reports/retrain/retrain-drift-batch-2-full.json`, and the gate report
+  `gs://distillate-mlops-data/ci/retrain/retrain-drift-batch-2-full/retrain-distilbert-mixed-20261206T021050Z/retrain-gate/gate/gate_report.md`.
+- **Earlier attempts the same day:** one ran out of memory on `n1-standard-4`, and its retry
+  trained on the CPU because the job couldn't find the GPU driver. Both were fixed in `ac91e03`
+  (`n1-standard-8`, and `LD_LIBRARY_PATH` set to the driver Vertex mounts). A 300-step check then
+  ran the whole chain on the GPU before the full run.
 
 **Known limit: retrains are fp32.** `retrain_dag` trains v1's recipe and registers the package
 unquantized, while production (v3) is int8. A retrain that wins would serve at fp32's latency
