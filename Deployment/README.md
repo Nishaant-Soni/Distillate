@@ -440,9 +440,10 @@ held-out data. Don't list a batch that a later retrain holds out (batch 2 is the
 
 **Running the closed loop (the recorded run and the expo):**
 
-1. Start the ops VM and wait for Airflow. Make the edits below **on the day, after the VM has
-   started**: `startup.sh` checks the branch out again on every boot, and the VM stops itself at
-   1 am, so earlier edits are gone after a restart.
+1. Start the ops VM and wait for Airflow, then make the edits below. A restart does **not** undo
+   them: `startup.sh`'s `git checkout -B` on every boot keeps uncommitted changes (and if `main`
+   has changed the same file, the update fails and the old checkout starts), so always undo them
+   with step 4.
 2. Reset the stream: delete `Data-Pipeline/reports/drift/` (it holds `state.json`, so
    `next_batch` goes back to 0 and any earlier trigger is forgotten). Set
    `drift_ingest.scenario.kind: obfuscation` (`batches: [2]`); for the expo schedule also
