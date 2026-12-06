@@ -35,9 +35,88 @@ public at `https://distillate-api-x26zqukapq-ue.a.run.app`.
 
 ## 1. Setup (Vaishnavi)
 
-TODO (Vaishnavi): fresh-environment setup with `deploy/setup_gcp.sh` (APIs, buckets, Artifact
-Registry, service accounts and roles, the Cloud Run services), and the GitHub variables and
-secrets the workflows use.
+Everything in a fresh GCP project comes from one script, `setup_gcp.sh`. A project owner runs it
+once; running it again is safe (whatever exists is kept, and grants already in place are
+no-ops), and it never prints a secret. Details of each identity and secret:
+[ops/README.md](ops/README.md).
+
+**Before you start:** a GCP project with billing, `gcloud` logged in as a project owner, and a
+clone of this repository.
+
+```bash
+gcloud auth login && gcloud config set project distillate-mlops
+PROJECT=distillate-mlops Deployment/setup_gcp.sh
+```
+
+`REGION` (`us-east1`), `ZONE` (`us-east1-b`), `BUCKET` (`distillate-mlops-data`) and
+`GITHUB_REPO` (`Nishaant-Soni/Distillate`) can be overridden the same way.
+
+**What it creates**, in order:
+
+| Step | What |
+|---|---|
+| 1 | The APIs: Cloud Run, Cloud Build, Artifact Registry, Vertex AI, Compute Engine, Cloud Storage, Secret Manager, IAM (and the token services Workload Identity uses), Monitoring, Logging |
+| 2 | The data bucket (uniform bucket-level access, which the prefix-scoped grants need) and the Artifact Registry repositories `distillate-images` (Docker) and `distillate-models` (generic) |
+| 3 | Service accounts, one per job: `vertex-trainer`, `github-ci`, `mlflow-server`, `distillate-api`, `distillate-ops` |
+| 4 | Workload Identity for GitHub Actions: pool `github`, provider `distillate-repo`, accepting only this repository, so CI has no key file |
+| 5 | Roles: each identity gets only what its job needs, scoped to a bucket prefix, repository, secret or service account where GCP allows it |
+| 6 | Secret Manager secrets: `airflow-admin-password` and `grafana-admin-password` are generated; `mlflow-password`, `slack-webhook-url` and `github-dispatch-token` are created empty, to fill by hand |
+| 7 | The Cloud Run service `distillate-api` from `deploy/service.yaml`, public, on a placeholder image until the first deploy |
+| 8 | The demo app's service account and access (`frontend/setup_frontend.sh`) |
+| 9 | The MLflow VM, and the ops VM (`distillate-ops`), which starts Airflow and Grafana on boot (`ops/startup.sh`) |
+
+**Then fill the three secrets** (`printf '%s'` adds no newline, which would break the value):
+
+```bash
+printf '%s' '<value>' | gcloud secrets versions add <name> --data-file=- --project distillate-mlops
+```
+
+| Secret | Value |
+|---|---|
+| `mlflow-password` | the MLflow `team` user's password |
+| `slack-webhook-url` | an incoming webhook for the team channel. If it is empty, the ops VM warns and uses an `.invalid` placeholder (#86): monitoring and metrics still run, but no alert reaches Slack |
+| `github-dispatch-token` | a fine-grained GitHub token from the repository owner: this repository only, Contents read and write (`retrain_dag`'s `repository_dispatch`) |
+
+After filling them, restart the ops VM so it reads them (it reads secrets only at boot), but not
+while a retrain is running: `retrain_dag` has no retries, and a rerun would pay for a second job:
+`gcloud compute instances reset distillate-ops --zone us-east1-b --project distillate-mlops`.
+
+**GitHub settings** (Settings → Secrets and variables → Actions):
+
+| Name | Kind | Value |
+|---|---|---|
+| `GCP_WIF_PROVIDER` | variable | `projects/<project number>/locations/global/workloadIdentityPools/github/providers/distillate-repo` |
+| `GCP_CI_SERVICE_ACCOUNT` | variable | `github-ci@distillate-mlops.iam.gserviceaccount.com` |
+| `MLFLOW_TRACKING_URI` | variable | the MLflow server's URL |
+| `MLFLOW_TRACKING_PASSWORD` | **secret** | same as `mlflow-password` |
+| `SLACK_WEBHOOK_URL` | **secret** | same as `slack-webhook-url` (without it, deploy.yml and model-ci only log their messages) |
+
+Values that unlock something go under **Secrets**, never Variables, which anyone with read
+access can see.
+
+**Check it worked:**
+
+```bash
+gcloud run services describe distillate-api --region us-east1 --project distillate-mlops --format='value(status.url)'
+gcloud compute instances list --project distillate-mlops   # mlflow-server and distillate-ops
+```
+
+Then deploy a model (section 2) and call it (section 3). The `gcp-auth-check` workflow (Actions
+→ **gcp-auth-check** → Run workflow) confirms GitHub can authenticate to the project.
+
+**Running costs.** The VMs are the only real cost; Cloud Run scales to zero. The ops VM is off by
+default and stops itself at 1 am (`ops-nightly-stop`); MLflow runs 9 am–2 am (`mlflow-hours`).
+Team members have a `vmStartStop` role to start or stop either VM themselves. `setup_gcp.sh`
+doesn't create `ops-nightly-stop` or the `vmStartStop` role: they were made by hand in this
+project, so a new project needs both added separately.
+
+```bash
+gcloud compute instances start distillate-ops --zone us-east1-b --project distillate-mlops   # ready in ~5 min
+gcloud compute instances stop  distillate-ops --zone us-east1-b --project distillate-mlops
+```
+
+The ops VM has no fixed IP, so Grafana's address changes on each start:
+`gcloud compute instances describe distillate-ops --zone us-east1-b --project distillate-mlops --format='value(networkInterfaces[0].accessConfigs[0].natIP)'`.
 
 ## 2. Deploy (Ruchita)
 
@@ -381,10 +460,98 @@ mix command-line runs with DAG runs without resetting the stream first.
 
 ### 4.5 Retraining and the closed loop (Vaishnavi)
 
-TODO (Vaishnavi): `retrain_dag` (pull_data → submit_training → gate → promote_check → register
-`@staging` → `repository_dispatch` to `deploy.yml` → notify; a version is registered only if both
-the gate and promote_check pass), and the recorded Dec 2 run: breach → `check_thresholds` →
-`retrain_dag` → gate → promote_check → deploy → Slack.
+`retrain_dag` (`Data-Pipeline/dags/retrain_dag.py`, logic in `Data-Pipeline/scripts/retrain.py`,
+settings under `retrain` in `Data-Pipeline/config/pipeline.yaml`) turns a retraining request into
+a new candidate, and deploys it only if it beats production. It runs on the ops VM, has no
+schedule and is created paused: `check_thresholds` (§4.4) triggers it on a breach, or someone
+triggers it by hand. How the drift stream is used, and why, is in
+[Model-Pipeline/docs/retraining.md](../Model-Pipeline/docs/retraining.md).
+
+**The tasks, in order:**
+
+| Task | What it does |
+|---|---|
+| `pull_data` | Reads `next_batch = n` from drift_ingest's `state.json`: train on drift batches 0 … n−3, hold out n−2 (labels have arrived, never trained on), leave n−1 (no labels yet). Until three batches are out it skips the run with a Slack message, and every later task does nothing |
+| `submit_training` | Starts a Vertex AI custom job with model-ci's trainer image (newest, pinned by digest), running v1's recipe plus the retraining overrides. The job fetches the tables and the drift batches 0 … n−2 (`fetch_data --drift-batches`), trains, and writes to `ci/retrain/<run_id>/`. Waits for it (at most `job_timeout_h`, 5 h) |
+| `gate` | Downloads the outputs and runs the same gate as model-ci (`src.eval.gate`) against `@production`'s predictions |
+| `promote_check` | The candidate against `@production` on the held-out batch: it must have a higher mean AUC over the five Civil labels on the same rows (`src.pipeline.promote_check`). Production's scores are the ones drift_ingest stored for that batch; they are rescored through the live service if `@production` has changed since, or if the batch was attacked by the obfuscation scenario (its stored scores are on the disguised text) |
+| `register` | Only if **both** the gate and promote_check passed: registers the version as `@staging` and publishes its package to Artifact Registry |
+| `dispatch` | `repository_dispatch` (`deploy-model`, with the version) to `deploy.yml`, which deploys it as in section 2. Needs the `github-dispatch-token` secret |
+| `notify` | Writes the run record to `reports/retrain/<run_id>.json` and copies it, plus `latest.json`, to `gs://distillate-mlops-data/deployments/retrain/`, where the demo app's Status page reads it. Posts the result to Slack |
+
+A candidate that fails either check is never registered or deployed: production stays as it is,
+and the record and Slack say which check stopped it. Slack gets "retraining triggered" (or
+"skipped") from `pull_data`, "deployment requested" from `dispatch` and the outcome from
+`notify`, so a run can be followed without opening Airflow.
+
+**Where the job runs.** `retrain.submit: false` (the default) records the job it would submit and
+stops there, so a run costs nothing; `true` really trains. The machine is set in the config, so
+a run can be moved without a code change:
+
+| Setting | Default (test runs) | Recorded run |
+|---|---|---|
+| `region` | `us-central1` | `us-east1` |
+| `machine_type` | `n1-standard-8` (30 GB; a retrain ran out of memory on `n1-standard-4`'s 15 GB) | `n1-standard-8` |
+| `accelerator_type`, `accelerator_count` | `NVIDIA_TESLA_T4`, 1 | `NVIDIA_TESLA_T4`, 1 |
+| `scheduling_strategy` | `SPOT` (cheaper; can be preempted) | `null` (on-demand: can't be preempted) |
+
+The project's GPU quota: spot T4 in us-east1, us-central1 and us-west1; one on-demand T4 in
+us-east1; spot A100 in us-central1 (`a2-highgpu-1g`, `NVIDIA_TESLA_A100`). A preempted spot job
+ends as failed, and `retrain_dag` reports it; resubmit in another region by changing `region`.
+A retrain on one T4 takes about 1.5 hours.
+
+**Running it.** The recorded closed loop follows the steps at the end of §4.4. On the day, after
+the ops VM has started, also set `retrain.submit: true`, `region: us-east1` and
+`scheduling_strategy: null` in `pipeline.yaml`, and unpause `retrain_dag`. The drift baseline
+must exist first: `processed.dvc` (Nov 2) predates the `drift_baseline` stage (Nov 14), so on a
+fresh VM `compute_drift` fails until it is built once:
+
+```bash
+cd /opt/distillate/Data-Pipeline
+sudo docker compose -f docker-compose.yaml -f ../Deployment/ops/airflow.ops.yaml exec \
+  -w /opt/airflow/repo/Data-Pipeline airflow-scheduler \
+  python -m scripts.drift_baseline --config config/pipeline.yaml
+```
+
+Batch 2 (attacked)
+breaches, `check_thresholds` triggers `retrain_dag` with `next_batch = 3`: the candidate trains
+on batch 0 and is judged on clean batch 1. MLflow runs 9 am–2 am, so record within those hours.
+Afterwards set `submit: false` again with the §4.4 undo steps. Outside Airflow, the same seven
+steps run with `python -m scripts.retrain --reason "manual check"` (from `Data-Pipeline`).
+
+**The recorded run (Dec 5): the gate blocked the candidate, and production kept v3.**
+
+- **Trigger:** batch 2 (obfuscation) breached input drift, PSI 0.954 against the 0.25 limit, and
+  `check_thresholds` started `retrain-drift-batch-2-full`: train on drift batch 0, hold out
+  batch 1.
+- **Training:** on one T4, 9:11 to 10:35 pm Eastern (all 21,470 steps), val mean AUC 0.9933.
+- **Gate (10:36 pm): blocked.** All 14 accuracy checks passed (gate-set mean AUC 0.9843 against
+  production's 0.9841), but three bias slices' false positive rate rose more than the 2-point
+  limit over production:
+
+  | Slice | Comments | Candidate FPR | Production FPR | Rise |
+  |---|---|---|---|---|
+  | `sexual_orientation:homosexual_gay_or_lesbian` | 538 | 8.9% | 5.2% | +3.6 |
+  | `sexual_orientation:any` | 570 | 8.8% | 5.1% | +3.7 |
+  | `religion:atheist` | 149 | 2.2% | 0.0% | +2.2 |
+
+  The candidate's thresholds flag more comments (gate-set recall 0.90, precision 0.54), so FPR
+  rose on almost every slice; these three passed the limit.
+- **Not reached:** `promote_check`, `register` and `dispatch`, so nothing was deployed.
+- **Evidence:** the Slack message "retrain_dag: gate blocked, production kept", the run record
+  `reports/retrain/retrain-drift-batch-2-full.json`, and the gate report
+  `gs://distillate-mlops-data/ci/retrain/retrain-drift-batch-2-full/retrain-distilbert-mixed-20261206T021050Z/retrain-gate/gate/gate_report.md`.
+- **Earlier attempts the same day:** one ran out of memory on `n1-standard-4`, and its retry
+  trained on the CPU because the job couldn't find the GPU driver. Both were fixed in `ac91e03`
+  (`n1-standard-8`, and `LD_LIBRARY_PATH` set to the driver Vertex mounts). A 300-step check then
+  ran the whole chain on the GPU before the full run.
+
+**Known limit: retrains are fp32.** `retrain_dag` trains v1's recipe and registers the package
+unquantized, while production (v3) is int8. A retrain that wins would serve at fp32's latency
+(p95 137 ms against int8's 81 ms, section 5) until it is quantized. The fix is running
+`Model-Pipeline/src/student/quantize.py` in the job and re-scoring the evaluation sets with the
+int8 package before the gate and promote_check. promote_check decides on clean batch 1, so the
+recorded loop can also end with production kept, which is a valid outcome.
 
 ## 5. Costs and limits (Shivam)
 
