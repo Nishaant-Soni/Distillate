@@ -81,6 +81,21 @@ After filling them, restart the ops VM so it reads them (it reads secrets only a
 while a retrain is running: `retrain_dag` has no retries, and a rerun would pay for a second job:
 `gcloud compute instances reset distillate-ops --zone us-east1-b --project distillate-mlops`.
 
+**Once on a new ops VM, build the drift baseline.** `drift_ingest_dag` compares each batch with
+it, and it isn't in DVC, so a fresh VM doesn't have it; without it every batch fails at
+`compute_drift` (and the run still shows green, since `check_thresholds` runs either way):
+
+```bash
+gcloud compute ssh distillate-ops --zone us-east1-b --project distillate-mlops -- \
+  'cd /opt/distillate/Data-Pipeline && sudo docker compose -f docker-compose.yaml \
+   -f ../Deployment/ops/airflow.ops.yaml exec -T airflow-scheduler python -m scripts.drift_baseline'
+```
+
+**After any VM start, wait for the startup script to finish**, not just for Airflow to answer:
+Docker restarts the old containers at once while the script is still rebuilding the image, so for
+the first minutes Airflow runs the previous code. `sudo journalctl -fu google-startup-scripts.service`
+ends with "Finished running startup scripts".
+
 **GitHub settings** (Settings → Secrets and variables → Actions):
 
 | Name | Kind | Value |
@@ -492,14 +507,28 @@ a run can be moved without a code change:
 | Setting | Default (test runs) | Recorded run |
 |---|---|---|
 | `region` | `us-central1` | `us-east1` |
+<<<<<<< Updated upstream
 | `machine_type` | `n1-standard-8` (30 GB; a retrain ran out of memory on `n1-standard-4`'s 15 GB) | `n1-standard-8` |
+=======
+| `machine_type` | `n1-standard-8` | `n1-standard-8` |
+>>>>>>> Stashed changes
 | `accelerator_type`, `accelerator_count` | `NVIDIA_TESLA_T4`, 1 | `NVIDIA_TESLA_T4`, 1 |
 | `scheduling_strategy` | `SPOT` (cheaper; can be preempted) | `null` (on-demand: can't be preempted) |
 
 The project's GPU quota: spot T4 in us-east1, us-central1 and us-west1; one on-demand T4 in
 us-east1; spot A100 in us-central1 (`a2-highgpu-1g`, `NVIDIA_TESLA_A100`). A preempted spot job
 ends as failed, and `retrain_dag` reports it; resubmit in another region by changing `region`.
-A retrain on one T4 takes about 1.5 hours.
+A retrain on one T4 takes about 1.5 hours (84 minutes in the recorded run).
+
+Two things the first runs found, both fixed in `retrain.py` and the config:
+
+- **Memory.** A retrain loads more than a normal training run (the drift rows, their soft labels
+  and the obfuscated rows), and ran out of memory on `n1-standard-4`'s 15 GB, so the default is
+  `n1-standard-8` (30 GB, still T4-compatible).
+- **The GPU.** Vertex mounts the GPU driver at `/usr/local/nvidia/lib64`, which the trainer image
+  (built on `python:slim`, not an NVIDIA base image) doesn't search. Without it torch can't load
+  `libcuda` and silently trains on the CPU (about 12 s a step, roughly 70 hours for a retrain), so
+  GPU jobs set `LD_LIBRARY_PATH=/usr/local/nvidia/lib64`. On the T4 a step takes about 0.2 s.
 
 **Running it.** The recorded closed loop follows the steps at the end of §4.4. On the day, after
 the ops VM has started, also set `retrain.submit: true`, `region: us-east1` and
@@ -520,6 +549,7 @@ on batch 0 and is judged on clean batch 1. MLflow runs 9 am–2 am, so record wi
 Afterwards set `submit: false` again with the §4.4 undo steps. Outside Airflow, the same seven
 steps run with `python -m scripts.retrain --reason "manual check"` (from `Data-Pipeline`).
 
+<<<<<<< Updated upstream
 **The recorded run (Dec 5): the gate blocked the candidate, and production kept v3.**
 
 - **Trigger:** batch 2 (obfuscation) breached input drift, PSI 0.954 against the 0.25 limit, and
@@ -546,6 +576,28 @@ steps run with `python -m scripts.retrain --reason "manual check"` (from `Data-P
   trained on the CPU because the job couldn't find the GPU driver. Both were fixed in `ac91e03`
   (`n1-standard-8`, and `LD_LIBRARY_PATH` set to the driver Vertex mounts). A 300-step check then
   ran the whole chain on the GPU before the full run.
+=======
+**The recorded run (Dec 5–6, 2026): production kept, blocked by the bias gate.** Production was
+v3 (int8 DistilBERT).
+
+| Step | Result |
+|---|---|
+| Drift | Batches 0 and 1: no breach. Batch 2, attacked by the obfuscation scenario: **input drift PSI 0.954** (limit 0.25), a breach |
+| Trigger | `check_thresholds` started `retrain_dag` itself (`next_batch = 3`): train on drift batch 0, hold out batch 1 |
+| Training | Vertex AI, one on-demand T4 on `n1-standard-8`, us-east1: **84 minutes** of training (5 epochs, 21,470 steps), about $1.20 |
+| Gate: quality | Passed. Validation mean AUC **0.9933** (minimum 0.98); gate set **0.9843 against production's 0.9841** (limit: production minus 0.005) |
+| Gate: bias | **Failed.** 18 identity slices judged (n ≥ 100), 3 over the limit of +2.0 FPR points against production: *homosexual, gay or lesbian* +3.6, *sexual orientation (any)* +3.7, *atheist* +2.2 |
+| promote_check, register, dispatch | Not run: "gate blocked, production kept". v3 stayed live |
+| Notify | Run record written and copied to `gs://distillate-mlops-data/deployments/retrain/` (the Status page reads it); Slack: "retraining triggered", then "gate blocked, production kept" |
+
+The retrained model was as accurate as production but flagged more harmless comments that
+mention sexual orientation or atheism, so the per-slice bias check stopped it before it could be
+registered or deployed: the loop's safety check catching a real regression. The final run was
+`retrain_dag` run `drift-batch-2-full`, started by hand with the same trigger after the two fixes
+above; the automatic run (`drift-batch-2`) and its first retry stopped at `submit_training`
+(memory, then CPU-only training). A 300-step check run (`short-run-1`) beforehand went through
+every task in 7 minutes and was, as expected, blocked by the gate.
+>>>>>>> Stashed changes
 
 **Known limit: retrains are fp32.** `retrain_dag` trains v1's recipe and registers the package
 unquantized, while production (v3) is int8. A retrain that wins would serve at fp32's latency
