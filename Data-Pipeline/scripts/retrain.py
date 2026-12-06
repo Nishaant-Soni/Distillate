@@ -255,6 +255,10 @@ def _job_config(spec: dict[str, Any], data_rev: str | None) -> dict[str, Any]:
     if spec.get("accelerator_type") and spec.get("accelerator_count"):
         machine |= {"acceleratorType": spec["accelerator_type"],
                     "acceleratorCount": spec["accelerator_count"]}
+        # Vertex mounts the GPU driver at /usr/local/nvidia, which the trainer image (python:slim,
+        # not an NVIDIA base image) doesn't search: without this torch can't load libcuda and
+        # silently trains on CPU (seen Dec 5: ~12 s a step on a T4).
+        env.append({"name": "LD_LIBRARY_PATH", "value": "/usr/local/nvidia/lib64"})
     config = {"workerPoolSpecs": [{
         "machineSpec": machine, "replicaCount": 1,
         "containerSpec": {"imageUri": spec["image"], "command": spec["command"], "env": env}}]}

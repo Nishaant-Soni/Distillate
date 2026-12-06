@@ -335,7 +335,7 @@ def test_the_job_asks_for_a_spot_t4(cfg, live):
     fake, _ = live
     retrain.run_all(cfg)
     machine = fake.job_config["workerPoolSpecs"][0]["machineSpec"]
-    assert machine == {"machineType": "n1-standard-4", "acceleratorType": "NVIDIA_TESLA_T4",
+    assert machine == {"machineType": "n1-standard-8", "acceleratorType": "NVIDIA_TESLA_T4",
                        "acceleratorCount": 1}
     assert fake.job_config["scheduling"] == {"strategy": "SPOT"}
 
@@ -354,12 +354,22 @@ def test_region_machine_and_gpu_come_from_the_config(cfg, live):
     assert fake.job_config["scheduling"] == {"strategy": "STANDARD"}
 
 
+def test_a_gpu_job_can_find_the_driver_vertex_mounts(cfg, live):
+    fake, _ = live
+    retrain.run_all(cfg)
+    env = {e["name"]: e["value"]
+           for e in fake.job_config["workerPoolSpecs"][0]["containerSpec"]["env"]}
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/nvidia/lib64"
+
+
 def test_without_an_accelerator_the_job_is_cpu_only_and_on_demand(cfg, live):
     fake, _ = live
     cfg["retrain"].update(accelerator_type=None, accelerator_count=0, scheduling_strategy=None)
     retrain.run_all(cfg)
-    assert fake.job_config["workerPoolSpecs"][0]["machineSpec"] == {"machineType": "n1-standard-4"}
+    assert fake.job_config["workerPoolSpecs"][0]["machineSpec"] == {"machineType": "n1-standard-8"}
     assert "scheduling" not in fake.job_config
+    names = [e["name"] for e in fake.job_config["workerPoolSpecs"][0]["containerSpec"]["env"]]
+    assert "LD_LIBRARY_PATH" not in names
 
 
 def test_promote_check_stopping_on_an_error_is_not_read_as_a_verdict(cfg, live):
