@@ -767,10 +767,16 @@ canary and drift metrics are pushed to a Pushgateway by `drift_ingest_dag`. Graf
 VM reads both and sends alerts to Slack, including p95 latency above 300 ms (sustained) and more
 than 5% of requests answered 5xx. It runs only while the ops VM is on.
 
-**Not live yet:** retraining on the drift stream (`Model-Pipeline/docs/retraining.md`: a
-candidate replaces production only if `promote_check` finds it better on the held-out drift
-batch). The trigger (`check_thresholds`) is merged; `retrain_dag` (#70) isn't yet, so the first
-closed loop hasn't run.
+**Retraining** (`Model-Pipeline/docs/retraining.md`, `Deployment/README.md` section 4.5): live
+since #70 merged on Dec 5. A drift breach found by `check_thresholds` starts `retrain_dag`, which
+retrains on the drift batches; a candidate replaces production only if it passes the same gate
+and `promote_check` finds it better on the held-out drift batch. **Recorded run (Dec 5,
+`retrain-drift-batch-2-full`):** drift on batch 2 (PSI 0.954, limit 0.25) started a full GPU
+retrain. The candidate passed all 14 accuracy checks (gate-set mean AUC 0.9843 against
+production's 0.9841), but the gate blocked it for bias: the false positive rate on comments
+mentioning gay or lesbian people rose from 5.2% to 8.9% (limit: a 2-point rise), and two more
+identity slices also rose by more than 2 points. Nothing was registered or deployed, and
+production kept v3.
 
 ## Changelog
 
@@ -795,3 +801,4 @@ closed loop hasn't run.
 | 2026-12-04 | Section 13: the serving model decision (int8, p95 81 ms), its gate on Cloud Run's scores, the load test, the per-package smoke tolerance; section 10: int8 scores depend on the CPU (instance-to-instance measurement), retrains are fp32; section 3: the student's H3 half; section 1 (Shivam) |
 | 2026-12-04 | Section 13: the Nov 24 spot check points to the load test as the figure to quote (Nishaant) |
 | 2026-12-04 | Sections 1 and 13: v3 (int8) live and `@production` since Dec 4, with its deploy runs; v1's fp32 export as the earlier serving model; monitoring as built (no sidecar: Cloud Run metrics and a Pushgateway into Grafana, alerts to Slack); retraining not live until `retrain_dag` (#70) merges (Nishaant) |
+| 2026-12-06 | Section 13: retraining live since #70 (Dec 5), and the recorded run: the gate blocked the retrained candidate on bias regression, production kept v3 (Nishaant) |
