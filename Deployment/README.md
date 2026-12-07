@@ -40,8 +40,24 @@ once; running it again is safe (whatever exists is kept, and grants already in p
 no-ops), and it never prints a secret. Details of each identity and secret:
 [ops/README.md](ops/README.md).
 
-**Before you start:** a GCP project with billing, `gcloud` logged in as a project owner, and a
-clone of this repository.
+**From a clean machine.** Only git, Python and the Google Cloud CLI are needed; images are built
+by Cloud Build, so Docker isn't. Tested in a fresh `ubuntu:24.04` container (on a VM, put `sudo`
+in front of the two `apt-get` commands):
+
+```bash
+export DEBIAN_FRONTEND=noninteractive        # otherwise tzdata stops to ask for a time zone
+apt-get update && apt-get install -y git python3 python3-venv curl
+curl -sSL https://sdk.cloud.google.com | bash -s -- --disable-prompts
+source ~/google-cloud-sdk/path.bash.inc      # the installer doesn't add gcloud to the PATH itself
+
+git clone https://github.com/Nishaant-Soni/Distillate.git && cd Distillate
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r Deployment/deploy/requirements.txt -r Deployment/serving/requirements.txt
+python3 -c "import mlflow, onnxruntime, transformers; print('install ok')"
+```
+
+**Before you run the setup script:** a GCP project with billing, and `gcloud` logged in as a
+project owner. Deploying (section 2) needs only deploy rights, not owner.
 
 ```bash
 gcloud auth login && gcloud config set project distillate-mlops
@@ -132,6 +148,12 @@ gcloud compute instances stop  distillate-ops --zone us-east1-b --project distil
 
 The ops VM has no fixed IP, so Grafana's address changes on each start:
 `gcloud compute instances describe distillate-ops --zone us-east1-b --project distillate-mlops --format='value(networkInterfaces[0].accessConfigs[0].natIP)'`.
+Grafana is then at `http://<that IP>:3000`. Airflow isn't public; open it through an SSH tunnel,
+then go to `http://localhost:8080` (details in [ops/README.md](ops/README.md)):
+
+```bash
+gcloud compute ssh distillate-ops --zone us-east1-b --project distillate-mlops -- -N -L 8080:localhost:8080
+```
 
 ## 2. Deploy (Ruchita)
 
@@ -177,11 +199,15 @@ From a machine with `gcloud` (logged in, with deploy rights):
 ```bash
 pip install -r Deployment/deploy/requirements.txt -r Deployment/serving/requirements.txt
 export MLFLOW_TRACKING_URI=<team MLflow URL> MLFLOW_TRACKING_USERNAME=team
+# Optional: post the result to Slack (the value never prints)
+export SLACK_WEBHOOK_URL="$(gcloud secrets versions access latest \
+  --secret=slack-webhook-url --project distillate-mlops)"
 ./Deployment/deploy/deploy.sh --version production
 ```
 
 The MLflow password comes from `MLFLOW_TRACKING_PASSWORD`, or from Secret Manager
-(`mlflow-password`) when it isn't set.
+(`mlflow-password`) when it isn't set. Without `SLACK_WEBHOOK_URL` the deploy still runs and
+records its result in the deployment log; it just doesn't post to Slack.
 
 ### Exit codes
 

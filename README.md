@@ -5,11 +5,12 @@
 Distillate scores English comments for six kinds of toxicity (toxicity, severe toxicity, obscene,
 threat, insult, identity attack) so a human moderator can review the flagged ones. A large
 teacher, Qwen3-4B-Instruct combined with a TF-IDF model, labels the training data; a small
-DistilBERT student learns from those labels plus the human ones, and is what we serve: on a CPU,
-in about 81 ms at p95, for about $4 per million comments against $30 for the teacher. Around the
-model is a full MLOps pipeline: versioned data, tracked experiments, an automatic quality gate,
-a model registry, CI/CD deploys to Cloud Run, monitoring with drift detection, and retraining
-triggered by drift.
+DistilBERT student learns from those labels plus the human ones, and a version compressed to
+8-bit (int8) is what we serve: on a CPU, in about 81 ms at p95, for about $4 per million comments
+against $30 for the teacher. Around the model is a full MLOps pipeline: versioned data, tracked
+experiments, an automatic quality and bias gate, a model registry, CI/CD deploys to Cloud Run,
+monitoring with drift detection, and drift-triggered retraining that deploys a new model only if
+it passes the same gate.
 
 **Course:** IE7374 Machine Learning Operations, Northeastern University (Prof. Ramin Mohammadi)
 
@@ -64,7 +65,7 @@ flowchart LR
 | Serving | FastAPI and ONNX Runtime on Cloud Run (CPU, 0 to 5 instances), deployed by `deploy.sh`: checksum check, a no-traffic revision, a smoke test, then traffic |
 | CI/CD | GitHub Actions: model-ci trains a candidate on Vertex AI and gates it; `deploy.yml` deploys a registered version, a retrain's request, or a serving-code change |
 | Monitoring | Cloud Run's metrics through Cloud Monitoring; canary and drift metrics through a Pushgateway into Prometheus; Grafana dashboards and alerts to Slack |
-| Retraining | `check_thresholds` (input drift PSI at least 0.25, with a cooldown) starts `retrain_dag`, which retrains on the drift batches; a candidate replaces production only if it passes the gate and beats production on a held-out batch. The trigger and `retrain_dag` are both live (#70) |
+| Retraining | `check_thresholds` (input drift PSI at least 0.25, with a cooldown) starts `retrain_dag`, which retrains on the drift batches; a candidate replaces production only if it passes the gate and beats production on a held-out batch. The trigger and `retrain_dag` are both live (#70). Recorded run on Dec 5: drift on batch 2 started a full GPU retrain; the candidate passed all accuracy checks, but the gate blocked it for raising false positives on sexual-orientation mentions (8.9% against 5.2%), so production kept v3 ([Deployment README, 4.5](Deployment/README.md)) |
 | Demo | Streamlit app on Cloud Run: Try it (masked text, verdict, per-label scores) and Status (registry, deployments, retraining) |
 
 **Results** (details in the [model card](docs/model_card.md)):
@@ -114,7 +115,7 @@ the root). File formats and interfaces between the lanes are in
 |---|---|
 | Run the data pipeline locally (Docker, Airflow, Kaggle credentials) | [Data-Pipeline/README.md](Data-Pipeline/README.md) |
 | See how the teacher labels were made, and train, evaluate and register a student | [Model-Pipeline/README.md](Model-Pipeline/README.md) |
-| Set up GCP, deploy, verify, roll back, monitor, and retrain | [Deployment/README.md](Deployment/README.md) |
+| Set up from a clean machine, set up GCP, deploy, verify, roll back, monitor, and retrain | [Deployment/README.md](Deployment/README.md) |
 | Understand the model and the data, their results and limits | [docs/model_card.md](docs/model_card.md), [docs/data_card.md](docs/data_card.md) |
 
 The quickest look: the live demo app above, or the `curl` command.
