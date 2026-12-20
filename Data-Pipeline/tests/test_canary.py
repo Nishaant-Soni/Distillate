@@ -26,7 +26,7 @@ def _set(n_toxic, n_clean, severe=True):
 
 
 def response_for(text, threshold=0.5):
-    """A perfect §2.4-shaped answer: high scores for toxic text, low for clean."""
+    """A perfect answer in the serving API's format: high scores for toxic text, low for clean."""
     score = 0.9 if TOXIC in text else 0.1
     scores = {lbl: score for lbl in LABELS}
     flagged = {lbl: s >= threshold for lbl, s in scores.items()}

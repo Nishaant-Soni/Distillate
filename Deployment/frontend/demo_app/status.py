@@ -9,7 +9,7 @@ Each source is optional, and a missing one shows as "not yet" rather than an err
 * the last retraining: the newest ``retrain_dag`` record (``<run_id>.json``);
 * Grafana: a link.
 
-It also raises the flag from work plan v5, section 6.1: a deploy run that waits in the
+It also covers a gap: a deploy run that waits in the
 ``deploy`` concurrency group and is replaced by a newer request never starts, so it leaves no
 deployment line and no Slack message. So when ``@staging`` is newer than ``@production`` and no
 deployment line names it, the page says so. When a line does name it but the deploy failed,
@@ -87,7 +87,7 @@ def split_deployments(deployments: list[dict[str, Any]]
 
 def staging_warning(production: VersionInfo | None, staging: VersionInfo | None,
                     deployments: list[dict[str, Any]]) -> str | None:
-    """The v5 section 6.1 flag, or None."""
+    """The warning for a registered version that was never deployed, or None."""
     if production is None or staging is None:
         return None
     try:

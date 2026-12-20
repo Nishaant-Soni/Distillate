@@ -1,4 +1,4 @@
-# Grafana alerting: where alerts go (work plan v5, 6.1: "All alerts go to Slack"). Loaded on the
+# Grafana alerting: where alerts go: all alerts go to Slack. Loaded on the
 # ops VM only, through Deployment/ops/monitoring.ops.yaml, together with rules.yml.
 #
 # The webhook URL comes from the SLACK_WEBHOOK_URL environment variable (Grafana fills $VAR in

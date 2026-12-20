@@ -2,7 +2,7 @@
 
 The training job (``python -m src.pipeline.run``, docs/ci.md) leaves one output folder:
 
-    <out>/package/                      the section 2.5 model package (meta.json, thresholds...)
+    <out>/package/                      the model package (meta.json, thresholds...)
     <out>/predictions/<stem>.parquet    prediction files for every split the gate reads
     <out>/gold/<stem>.parquet           id + labels (+ identity columns for the bias set), no text
 

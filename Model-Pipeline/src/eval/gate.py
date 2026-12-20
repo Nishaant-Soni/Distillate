@@ -1,6 +1,6 @@
 """The model gate: pass or block a candidate (Ruchita).
 
-Three checks, as in the work plan (section 5.1):
+Three checks:
 
 1. Validation thresholds: minimum mean AUC and minimum per-label PR-AUC on validation.
 2. No regression: on the gate set, mean AUC and per-label PR-AUC may not fall more than a

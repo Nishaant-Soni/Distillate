@@ -1,6 +1,6 @@
 #!/bin/bash
 # Ops VM (distillate-ops, e2-standard-2): Airflow (Data-Pipeline/docker-compose.yaml) and the
-# monitoring stack (Deployment/monitoring/docker-compose.yml). Work plan v5 6.1.
+# monitoring stack (Deployment/monitoring/docker-compose.yml).
 #
 # Runs as root on every boot (setup_gcp.sh passes it as the startup-script metadata):
 #   first boot  installs Docker, git and DVC, clones the repository, pulls the processed data
@@ -64,7 +64,7 @@ GITHUB_DISPATCH_TOKEN=$(secret github-dispatch-token)
 PUSHGATEWAY_URL=http://pushgateway:9091
 EOF
 # Grafana is the one service reachable from outside (port 3000, with a login). Its alerts go to
-# Slack through the same webhook as Airflow's (work plan v5 6.1: "All alerts go to Slack").
+# Slack through the same webhook as Airflow's.
 # An empty webhook must not stop the monitoring stack (Prometheus and the Pushgateway would go
 # with it, and the drift metrics with them): warn, and give Grafana a URL that can't resolve, so
 # its contact point stays valid and only the Slack delivery fails, in Grafana's log.

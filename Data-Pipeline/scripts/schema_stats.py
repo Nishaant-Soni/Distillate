@@ -31,7 +31,7 @@ Curation applied on top of inference: label and flag domains {0, 1}, *_frac and
 identity scores in [0, 1], char_len >= 1 (no empty text), id and text required
 everywhere, created_date required in Civil, inferred string vocabularies
 removed (they would flag every new publication or article id), and raw identity
-scores allowed to be missing (most raw Civil rows have none). The work plan's
+scores allowed to be missing (most raw Civil rows have none). The rule
 "language == en" cannot be checked from the data, since neither Kaggle source
 has a language field; both datasets are English-only by construction.
 
@@ -44,7 +44,7 @@ reports/schema/stats/, mirroring the target names (for example
 reports/schema/stats/processed/civil/drift.pbtxt), so two runs can be compared
 and the monitoring phase's drift comparator can load them as a baseline.
 Before saving, the most-frequent-values lists of the text column are removed:
-they hold real comments, and the Kaggle rules (work plan v3, section 2.2) keep
+they hold real comments, and the Kaggle rules keep
 comment text out of the repository. The id, article_id and created_date lists
 are removed too: those values are nearly all unique, so they add size without
 helping to compare runs. Every other statistic is kept. The files are versioned

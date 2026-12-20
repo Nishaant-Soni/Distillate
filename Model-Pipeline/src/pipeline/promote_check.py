@@ -1,6 +1,6 @@
 """Promotion rule for retraining candidates: beat @production on the held-out drift batch.
 
-Work plan v5 (6.1): a retrained candidate goes through the same gate as CI, and must also beat
+A retrained candidate goes through the same gate as CI, and must also beat
 production on the most recent labeled drift batch that the retraining did not use, by mean AUC
 over the five Civil labels. retrain_dag runs this after the gate.
 
@@ -10,9 +10,9 @@ report written. A crash is never read as a verdict.
 
 Inputs, all for that one batch:
 
-* ``--candidate``: the candidate's prediction file (CONTRACTS.md section 2.2: ``id``,
+* ``--candidate``: the candidate's prediction file (CONTRACTS.md section 2: ``id``,
   ``p_<label>``, ``model_version``), written by the retraining job.
-* ``--production``: production's predictions. Either a section 2.2 file, or the file
+* ``--production``: production's predictions. Either a prediction file, or the file
   drift_ingest stored when the batch was scored through the live service
   (``reports/drift/predictions/batch_<k>.parquet``: ``score_<label>``, no text). With
   ``--production-model-version``, a file from a different model (production moved since the
@@ -67,7 +67,7 @@ def _unique_ids(frame: pd.DataFrame, name: str) -> None:
 
 def as_predictions(frame: pd.DataFrame, labels: Sequence[str],
                    name: str = "prediction file") -> pd.DataFrame:
-    """``id``, ``p_<label>``, ``model_version`` (and ``status`` if present), from a section 2.2
+    """``id``, ``p_<label>``, ``model_version`` (and ``status`` if present), from a prediction
     file or a drift_ingest file (``score_<label>``). Logit columns are dropped."""
     out = frame.copy()
     for label in labels:

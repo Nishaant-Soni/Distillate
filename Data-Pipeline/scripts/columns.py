@@ -33,7 +33,7 @@ CIVIL_RAW_COLUMNS = [
     *LABELS, *CIVIL_EXTRA_LABELS, "identity_annotator_count", *IDENTITY_COLUMNS,
 ]
 
-# Processed files (data/processed/...), matching CONTRACTS.md section 2.2,
+# Processed files (data/processed/...), matching CONTRACTS.md section 2,
 # plus the three derived columns that every processed file carries.
 DERIVED_COLUMNS = ["char_len", "has_identity_term", "has_obfuscation"]
 WIKI_CLEAN_COLUMNS = ["id", "text", *LABELS, *DERIVED_COLUMNS]

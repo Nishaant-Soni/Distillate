@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and deploy the demo app to Cloud Run (work plan v5, section 6). Owner: Nishaant.
+# Build and deploy the demo app to Cloud Run. Owner: Nishaant.
 #
 #   Deployment/frontend/deploy_frontend.sh
 #

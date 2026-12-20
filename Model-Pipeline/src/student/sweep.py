@@ -1,4 +1,4 @@
-"""Optuna sweep over the student's distillation recipe (v4 §5, docs/tuning.md).
+"""Optuna sweep over the student's distillation recipe (docs/tuning.md).
 
 TPE over ``alpha``, ``temperature``, learning rate, epochs, and maximum length, on the base
 config (DistilBERT, mixed loss, the stack's soft labels). Each trial is one ``train.run()``

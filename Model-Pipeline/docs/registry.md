@@ -4,7 +4,7 @@
 `src/pipeline/registry.py` · **Config:** `configs/registry.yaml` · **Tests:** `tests/pipeline/`
 
 A trained student becomes a registered model only after the gate passes. Registration puts it
-in two places, as the work plan's section 2.5 describes:
+in two places:
 
 | Where | What it holds |
 |---|---|
@@ -49,7 +49,7 @@ python -m src.pipeline.register_model \
 What it checks before registering anything:
 
 * **The package is complete:** `meta.json`, `thresholds.json`, a model, and a tokenizer. Two
-  layouts are accepted: the section 2.5 package from `src.student.package` (`model.onnx` and a
+  layouts are accepted: the model package from `src.student.package` (`model.onnx` and a
   `tokenizer/` folder), or a training run's `model/` folder (PyTorch weights, `config.json`
   and the tokenizer files).
 * **The gate report passed** (`passed: true`) **for this exact model:** its `model_version` must

@@ -1,6 +1,6 @@
 # Student tuning (Optuna)
 
-How the student's distillation recipe is tuned (work plan v4 §5): the search space, sampler,
+How the student's distillation recipe is tuned: the search space, sampler,
 trial plan, budget, how the two halves of the sweep share one study, and the best values.
 Code: `src/student/sweep.py`. Notebook: `kaggle/11_student_runs.ipynb` (`MODE = "sweep"`).
 
@@ -8,7 +8,7 @@ Code: `src/student/sweep.py`. Notebook: `kaggle/11_student_runs.ipynb` (`MODE = 
 
 Once, on **DistilBERT with the mixed loss on the stack's soft labels**. The best values are then
 reused for every other arm of the ablation grid and for the architecture comparison, so the
-arms differ only in what they compare (v4 §5).
+arms differ only in what they compare.
 
 | Parameter | Config key | Range | Scale |
 |---|---|---|---|

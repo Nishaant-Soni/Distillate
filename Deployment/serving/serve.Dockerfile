@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Distillate serving image (work plan v5 §2.5, §6.1): the FastAPI app with one model package
+# Distillate serving image: the FastAPI app with one model package
 # baked in. Tag: distillate-images/distillate-api:v<model_version>-<git_sha>.
 #
 # The build context is Deployment/serving, with the package (downloaded from Artifact Registry

@@ -113,7 +113,7 @@ Build the final prompt with the tokenizer's chat template (`apply_chat_template(
 
 ---
 
-## 4. Reading probabilities (Teacher Lane Plan §5.2)
+## 4. Reading probabilities
 
 1. **Generation settings:** `temperature=0`, `logprobs=20`.
    * **P2:** `max_tokens=1`.
@@ -167,7 +167,7 @@ Validators must ignore fields they don't know.
 
 ---
 
-## 6. Shard checks for `validate_local.py` and `validate_teacher_shards` (Teacher Lane Plan §10)
+## 6. Shard checks for `validate_local.py` and `validate_teacher_shards`
 
 The same checks apply to teacher and soft-label shards; only the expected `model_version` differs.
 

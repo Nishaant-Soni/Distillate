@@ -1,6 +1,6 @@
 """Contract-shaped placeholder output, used until the real stage modules land.
 
-Why this exists: the DAG has to run end to end from day 3 (work plan, Oct 14),
+Why this exists: the DAG has to run end to end from day 3 (Oct 14),
 long before acquire/preprocess/dedupe/split/bias are written. Every stub writes
 files with the exact columns and dtypes from CONTRACTS.md section 2, at tiny row
 counts, so downstream tasks and tests have something real to read.

@@ -47,7 +47,7 @@ data:
   #      train_ids.txt, val_ids.txt), for sweeps and ablations on Kaggle without DVC. Raw train
   #      has the teacher lane's cleaning and no sample_weight (1.0), so reported numbers come
   #      from official once load_data.py merges.
-  # official: the pipeline's train.parquet and val.parquet (CONTRACTS.md §2.2).
+  # official: the pipeline's train.parquet and val.parquet (CONTRACTS.md §2).
   source: temp
   val_fraction: 0.15
   limit: null               # keep only N training rows (quick runs); validation is kept whole
@@ -56,7 +56,7 @@ data:
 # shard names these versions and that each manifest's <check_field> equals the SHA-256 of the
 # committed <check_file> (the stack for the stack arm).
 # arm picks the teacher: stack (the main targets), or an attribution arm of the ablation grid
-# (v4 §5), whose values in `arms` replace the stack's below. Everything else stays identical.
+# whose values in `arms` replace the stack's below. Everything else stays identical.
 soft_labels:
   arm: stack
   format: shards            # shards: §5 soft-label shards; oof: one TF-IDF out-of-fold file
@@ -108,7 +108,7 @@ thresholds:
   min: 0.01
   max: 0.99
 
-# The §2.5 model package (src/student/package.py): model.onnx, tokenizer/, thresholds.json,
+# The model package (src/student/package.py): model.onnx, tokenizer/, thresholds.json,
 # meta.json, built into <run>/package/ after training when enabled (the candidate runs, not
 # every sweep trial). The ONNX export is checked against PyTorch at these lengths and batches.
 package:
@@ -119,7 +119,7 @@ package:
   max_abs_logit_diff: 1.0e-3
 
 # Optuna sweep (src/student/sweep.py, docs/tuning.md): TPE over alpha, T, lr, epochs and
-# max_length on DistilBERT mixed loss, tuned once and reused for the other arms (v4 §5).
+# max_length on DistilBERT mixed loss, tuned once and reused for the other arms.
 # Each trial is one train.run() with the base config plus the sampled values; the objective
 # is the best validation mean AUC (validation chooses, the gate set is never read).
 sweep:
@@ -153,7 +153,7 @@ paths:
   mlflow_artifacts: mlruns/artifacts
   reports_dir: reports/summaries
 
-# The pipeline entry point (src/pipeline/run.py, work plan v4 §5.1): the evaluation data and
+# The pipeline entry point (src/pipeline/run.py): the evaluation data and
 # the steps after training.
 pipeline:
   data_dir: null            # processed-data folder; null = Data-Pipeline/data/processed
@@ -163,7 +163,7 @@ pipeline:
   gate_config: configs/gate.yaml
   score_batch_size: 256
   latency: true             # the package's batch-1 CPU latency (needs package.enabled)
-  latency_threads: 2        # the serving target: 2 vCPUs (work plan v4, Phase 3)
+  latency_threads: 2        # the serving target: 2 vCPUs
   latency_requests: 300
   plots: true
 
@@ -180,7 +180,7 @@ retrain:
     rows: 0                 # toxic Wikipedia train rows to add rewritten (3000 when retraining)
     seed: 42
 
-# Selection rule (src/student/select_best.py, work plan v4 §5): among the candidates that pass
+# Selection rule (src/student/select_best.py): among the candidates that pass
 # the bias check and the CPU latency budget, the highest validation mean AUC; candidates within
 # auc_tie of the best count as tied and the higher mean PR-AUC wins.
 select:
@@ -197,4 +197,4 @@ select:
     Candidates and latency enforcement were set on 2026-11-13, after the Phase 2 run: the
     ablation and attribution arms are controls, and no fp32 ONNX package meets the 50 ms
     p95 budget (2 threads, batch 1), so the budget is reported here and enforced on the int8
-    package in Phase 3 (work plan v4: int8, then MiniLM-L12 or a shorter maximum length).
+    package in Phase 3 (first int8, then MiniLM-L12 or a shorter maximum length).

@@ -17,7 +17,7 @@ from scripts import bias
 from scripts.columns import IDENTITY_COLUMNS, LABELS
 
 # ---------------------------------------------------------------------------
-# Synthetic contract-shaped data (CONTRACTS.md section 2.2)
+# Synthetic contract-shaped data (CONTRACTS.md section 2)
 # ---------------------------------------------------------------------------
 
 NEUTRAL = ["thanks", "edit", "article", "citation", "please", "discuss", "source", "page",

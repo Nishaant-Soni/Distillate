@@ -1,4 +1,4 @@
-"""Distillate serving API (work plan v5 §2.4): FastAPI over ONNX Runtime, one model package.
+"""Distillate serving API: FastAPI over ONNX Runtime, one model package.
 
     POST /predict   {"text": "..."} -> {"scores": {label: float}, "flagged": {label: bool},
                     "flag": bool, "low_confidence": bool, "model_version": str,
@@ -127,7 +127,7 @@ class RateLimiter:
 
 
 class Metrics:
-    """The §2.4 Prometheus metrics, in their own registry."""
+    """The serving API's Prometheus metrics, in their own registry."""
 
     def __init__(self):
         self.registry = CollectorRegistry()

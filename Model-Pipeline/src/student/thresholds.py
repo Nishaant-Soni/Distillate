@@ -1,5 +1,5 @@
-"""Per-label decision thresholds, chosen on validation (v4 §5: "Thresholds: per label, on
-validation; saved as thresholds.json").
+"""Per-label decision thresholds, chosen on validation and saved
+as thresholds.json.
 
 Each label's threshold maximizes F1 on the validation prediction file against the gold
 labels, searched over the distinct predicted scores inside ``[min, max]`` and the two bounds
@@ -9,7 +9,7 @@ Ties go to the higher threshold (fewer false positives). Thresholds are stored u
 Two files:
 
 * ``thresholds.json``: ``{"toxicity": 0.41, ...}`` and nothing else, the format the gate
-  (``src/eval/metrics.load_thresholds``), the sensitivity analysis, and serving (§2.4) read;
+  (``src/eval/metrics.load_thresholds``), the sensitivity analysis, and serving read;
 * ``thresholds_report.json``: the method and, per label, F1, precision, and recall at the
   chosen threshold and at 0.5, with the number of positives.
 

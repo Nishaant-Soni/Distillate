@@ -6,7 +6,7 @@ Each run of drift_ingest_dag handles the next batch of data/processed/civil/drif
    data/splits/civil_drift_ids.csv;
 2. drift: PSI of the batch's length, OOV rate and non-alphabetic share against the training
    baseline (scripts/drift.py);
-3. score: send every comment through the serving API (v4 section 2.4), store the responses
+3. score: send every comment through the serving API (CONTRACTS.md section 4), store the responses
    without the text (id, text_sha256, char_len and scores only), and compute flag-rate drift
    (status unknown until a Civil reference rate is configured);
 4. evaluate: attach the gold labels to the previous batch's predictions (the "delayed" labels)
@@ -19,7 +19,7 @@ Each run of drift_ingest_dag handles the next batch of data/processed/civil/drif
 
 Scoring goes to drift_ingest.service_url (the live endpoint, through HttpService: requests in
 parallel over reused connections, with retries and a /health check first), or to MockService
-(deterministic scores in the section 2.4 format) when it is unset, as in the tests. The canary
+(deterministic scores in the serving API's format) when it is unset, as in the tests. The canary
 replay uses the same client. Pushes happen only when a Pushgateway is configured
 (PUSHGATEWAY_URL); a failed push is logged and never fails the batch.
 
@@ -95,14 +95,14 @@ def _push(cfg: dict[str, Any], job: str, text: str) -> bool:
         return False
 
 
-# ---------------------------------------------------------------- the service (v4 section 2.4)
+# ---------------------------------------------------------------- the service (CONTRACTS.md section 4)
 
 
 def build_response(
     scores: dict[str, float], threshold: float, margin: float, model_version: str,
     latency_ms: float,
 ) -> dict[str, Any]:
-    """A /predict response in the section 2.4 format."""
+    """A /predict response in the serving API's format."""
     flagged = {label: scores[label] >= threshold for label in LABELS}
     return {
         "scores": scores,
@@ -438,7 +438,7 @@ def step_score(cfg: dict[str, Any]) -> dict[str, Any]:
     path.parent.mkdir(parents=True, exist_ok=True)
     predictions.to_parquet(path, index=False)
     # On Civil, the flag for flag-rate drift comes from the five evaluated labels
-    # (no severe_toxicity, v4 section 2.2), as scripts/drift.py expects.
+    # (no severe_toxicity), as scripts/drift.py expects.
     civil_flag = predictions[[f"flagged_{label}" for label in dcfg["eval_labels"]]].any(axis=1)
     work = _load_work(dcfg, k)
     work.update({

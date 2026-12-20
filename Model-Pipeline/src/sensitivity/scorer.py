@@ -90,7 +90,7 @@ class HFScorer(Scorer):
 
 
 class OnnxScorer(Scorer):
-    """A §5 package's ``model.onnx``, run with ONNX Runtime."""
+    """A model package's ``model.onnx``, run with ONNX Runtime."""
 
     def __init__(self, session, tokenizer, max_length: int, model_version: str,
                  batch_size: int = 64):

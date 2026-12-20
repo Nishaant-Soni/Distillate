@@ -1,4 +1,4 @@
-"""Helpers for deploy.sh and rollback.sh (work plan v5, section 6.1). Owner: Ruchita.
+"""Helpers for deploy.sh and rollback.sh. Owner: Ruchita.
 
 The shell scripts run gcloud; everything that needs parsing, hashing, the MLflow registry or a
 record goes through this module, so it can be unit-tested without GCP:

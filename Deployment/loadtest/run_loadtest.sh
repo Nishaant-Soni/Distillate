@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Load test of the serving API on Cloud Run (work plan v5 section 6). Owner: Shivam.
+# Load test of the serving API on Cloud Run. Owner: Shivam.
 #
 #   run_loadtest.sh --mode <scale|sweep|latency> [--image <uri>] [--drift-dir <dir>]
 #                   [--name <suffix>] [--concurrency <n>] [--keep]

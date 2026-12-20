@@ -6,7 +6,7 @@ seed: 42
 labels: [toxicity, severe_toxicity, obscene, threat, insult, identity_attack]
 
 model:
-  dir: null                 # the selected student: a save_pretrained folder or a §5 package
+  dir: null                 # the selected student: a save_pretrained folder or a model package
   batch_size: 64
   device: auto              # auto = cuda, then mps, then cpu
   fp16: true                # used on CUDA only

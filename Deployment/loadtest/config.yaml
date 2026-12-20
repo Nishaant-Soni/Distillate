@@ -1,4 +1,4 @@
-# Load test of the serving API on Cloud Run (work plan v5 §6, Shivam): instances rising with
+# Load test of the serving API on Cloud Run: instances rising with
 # load (scale), one instance's ceiling (sweep), and the student side of the H3 cost report.
 #
 # run_loadtest.sh deploys a throwaway copy of the service (`service` below) from a given image,

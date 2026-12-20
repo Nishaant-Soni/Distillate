@@ -1,6 +1,6 @@
 """One labeling worker: score its share of the shards and upload them.
 
-Loop (implementation plan, Step 6):
+Loop:
 1. take the shards whose index modulo ``--num-workers`` equals ``--worker``;
 2. skip any shard whose manifest exists;
 3. score the shard and write it (Parquet first, manifest last);

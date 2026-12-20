@@ -8,7 +8,7 @@ labeled canary sets through the same service (scripts/canary.py), and check_thre
 retrain_dag on a breach, with a cooldown, and not before three batches are out.
 check_thresholds runs even if the canary fails, so a breach is never missed because of it.
 
-Scoring goes to drift_ingest.service_url, or to a mock of the v4 section 2.4 API while that is
+Scoring goes to drift_ingest.service_url, or to a mock of the serving API while that is
 unset. Drift comes from scripts/drift.py; the overrides step is a stub until the feedback log
 exists.
 

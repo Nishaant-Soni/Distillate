@@ -6,8 +6,8 @@ and write to ``paths.out_dir/<run>/``:
 
 * ``model/``: weights and tokenizer (``save_pretrained``) plus ``meta.json`` (lineage) and
   ``thresholds.json`` (per label, on validation, ``thresholds.py``);
-* ``package/``: the §2.5 model package (``package.py``), when ``package.enabled``;
-* ``predictions/val.parquet``: the validation prediction file (CONTRACTS.md §2.2);
+* ``package/``: the model package (``package.py``), when ``package.enabled``;
+* ``predictions/val.parquet``: the validation prediction file (CONTRACTS.md §2);
 * ``splits/{train,val}_ids.txt``, ``metrics.json``, ``summary.json``.
 
 Params, per-epoch metrics, and those files (except the weights) go to MLflow: the local
@@ -178,7 +178,7 @@ def write_summary(summary: Mapping[str, Any], run_dir: Path, cfg: Mapping[str, A
 
 
 def package_run(run_dir: Path, settings: Mapping[str, Any], texts) -> dict[str, Any]:
-    """Build the §2.5 package; the summary's ``package`` entry, with the error if it failed."""
+    """Build the model package; the summary's ``package`` entry, with the error if it failed."""
     from src.student.package import build_package
 
     try:

@@ -18,7 +18,7 @@ import deploy_tools as dt
 
 
 def make_package(folder: Path, model_version: str = "student-test-1") -> Path:
-    """A package with the section 2.5 layout and correct SHA-256s (dummy model bytes)."""
+    """A package with the model package layout and correct SHA-256s (dummy model bytes)."""
     (folder / "tokenizer").mkdir(parents=True)
     (folder / "model.onnx").write_bytes(b"not a real model")
     (folder / "tokenizer" / "tokenizer.json").write_text("{}")

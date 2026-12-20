@@ -1,4 +1,4 @@
-"""Prediction files (CONTRACTS.md §2.2): ``id``, six ``p_<label>`` columns, ``model_version``.
+"""Prediction files (CONTRACTS.md §2): ``id``, six ``p_<label>`` columns, ``model_version``.
 
 This is the only thing the evaluation and bias code reads, so every student evaluation
 writes one. No text goes into the file.
@@ -6,7 +6,7 @@ writes one. No text goes into the file.
     python -m src.student.predict --model-dir outputs/student/<run>/model \
         --input data/some_split.parquet --output outputs/student/<run>/predictions/x.parquet
 
-``--model-dir`` is a training run's ``model/`` folder (PyTorch) or a §2.5 package
+``--model-dir`` is a training run's ``model/`` folder (PyTorch) or a model package
 (``model.onnx`` and ``tokenizer/``, run with ONNX Runtime on CPU).
 """
 
@@ -59,7 +59,7 @@ def predict_onnx_logits(session, tokenizer, texts: Sequence[str], max_length: in
 
 
 def prediction_frame(ids: Sequence[str], logits, model_version: str):
-    """The §2.2 prediction file from logits."""
+    """The prediction file from logits."""
     import numpy as np
     import pandas as pd
 
@@ -72,7 +72,7 @@ def prediction_frame(ids: Sequence[str], logits, model_version: str):
 
 
 def check_prediction_frame(frame) -> None:
-    """Raise unless ``frame`` is a valid §2.2 prediction file."""
+    """Raise unless ``frame`` is a valid prediction file."""
     import numpy as np
 
     if list(frame.columns) != PREDICTION_COLUMNS:

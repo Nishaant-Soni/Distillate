@@ -232,7 +232,7 @@ curl -X POST "$URL/predict" -H "Content-Type: application/json" \
 
 `/health` returns `{"status": "ok", "model_version": "<package model_version>"}`; `/predict`
 returns `scores`, `flagged`, `flag`, `low_confidence`, `model_version` and `latency_ms`
-(contract: work plan §2.4).
+(contract: [serving/README.md](serving/README.md)).
 
 **What's deployed, and the history:**
 
@@ -322,7 +322,7 @@ webhook from Secret Manager.
 Details, every rule and the reasoning behind each threshold: [`monitoring/thresholds.md`](monitoring/thresholds.md)
 and [`monitoring/README.md`](monitoring/README.md). Builds on #82 (Pushgateway) and #83 (Grafana).
 
-**What is monitored, and from where** (work plan v5, 6.1). There is no sidecar on Cloud Run:
+**What is monitored, and from where**. There is no sidecar on Cloud Run:
 
 | Metrics | Source | How they reach Grafana |
 |---|---|---|

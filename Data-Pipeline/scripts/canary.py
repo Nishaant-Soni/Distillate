@@ -2,14 +2,14 @@
 
 Real traffic has no labels, so the canary sets (canary_wikipedia, 2,000 comments, and
 canary_civil, 4,000) are replayed against any service that follows the serving API
-(CONTRACTS.md / work plan v4 section 2.4, POST <url>/predict), and the answers are
+(CONTRACTS.md, POST <url>/predict), and the answers are
 compared with the known labels:
 
     per label   AUC from the scores, F1 from the flagged decisions
     flag        precision, recall, F1 and false positive rate of the service's flag,
                 against "any label is positive" in the gold labels
 
-Civil metrics cover five labels: severe_toxicity is excluded (work plan v4, section 2.2),
+Civil metrics cover five labels: severe_toxicity is excluded,
 since almost no Civil comment reaches 0.5 on it.
 
 Outputs (no comment text in either):

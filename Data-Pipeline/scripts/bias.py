@@ -1,6 +1,6 @@
 """Bias detection and mitigation for the toxicity baseline (Ruchita).
 
-Inputs (CONTRACTS.md section 2.2):
+Inputs (CONTRACTS.md section 2):
     data/processed/wikipedia/train.parquet
     data/processed/wikipedia/val.parquet
     data/processed/civil/bias_eval.parquet      (identity-annotated Civil test rows)

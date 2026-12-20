@@ -8,7 +8,7 @@ Reads run folders of ``src.pipeline.run`` (``predictions/``, ``gold/``, ``eval/m
   flag FPR), validation numbers, the validation-to-gate drop (the soft-label leak check in
   docs/tuning.md), obfuscation recall against the same comments' originals, latency, and the
   truncation sweep where a run has one;
-* paired bootstrap differences for the comparisons the work plan names (mixed vs gold; mixed
+* paired bootstrap differences for the planned comparisons (mixed vs gold; mixed
   vs TF-IDF, the part creditable to the LLM; calibrated Qwen vs TF-IDF; mixed vs calibrated
   Qwen; mixed vs stack, the loss) on the gate set and H2. The teacher comparisons pair arms
   trained with the same loss (gold plus soft labels at the tuned alpha), so they differ only in

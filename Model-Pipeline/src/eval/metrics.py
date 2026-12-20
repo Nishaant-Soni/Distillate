@@ -1,6 +1,6 @@
 """Metrics for any prediction file against gold labels (Ruchita).
 
-Inputs follow CONTRACTS.md section 2.2: a prediction file has ``id``, ``p_<label>`` and
+Inputs follow CONTRACTS.md section 2: a prediction file has ``id``, ``p_<label>`` and
 ``model_version``, and may have ``logit_<label>`` and ``status``. Extra columns are ignored,
 so teacher shards, the TF-IDF baseline and every student go in the same way.
 

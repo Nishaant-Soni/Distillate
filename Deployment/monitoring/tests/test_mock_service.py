@@ -1,4 +1,4 @@
-"""Tests for mock_service.py: it must follow the serving API (work plan v4, section 2.4)."""
+"""Tests for mock_service.py: it must follow the serving API."""
 
 import json
 import urllib.error

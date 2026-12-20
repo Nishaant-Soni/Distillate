@@ -1,4 +1,4 @@
-"""Locust load test of POST /predict (work plan v5 §2.4), run by run_loadtest.sh:
+"""Locust load test of POST /predict, run by run_loadtest.sh:
 
     LOADTEST_MODE=scale LOADTEST_OUT=results/scale/requests.csv \\
         locust -f locustfile.py --headless --host https://<service url> --csv results/scale/locust
@@ -38,7 +38,7 @@ _state: dict = {"start": None, "writer": None, "file": None}
 
 
 def valid_body(body) -> bool:
-    """The §2.4 /predict response: every key, six scores in [0, 1], six flags."""
+    """The /predict response: every key, six scores in [0, 1], six flags."""
     if not isinstance(body, dict) or any(k not in body for k in KEYS):
         return False
     scores, flagged = body["scores"], body["flagged"]

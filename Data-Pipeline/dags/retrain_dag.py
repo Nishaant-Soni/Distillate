@@ -1,7 +1,7 @@
 """retrain_dag: retrain the student on the drift stream, check it, register and deploy it.
 
 pull_data -> submit_training -> gate -> promote_check -> register -> dispatch -> notify, each a
-step of scripts/retrain.py (work plan v5 6.1, Model-Pipeline/docs/retraining.md). The record of
+step of scripts/retrain.py (Model-Pipeline/docs/retraining.md). The record of
 the run (the trigger, then one entry per step) is passed from task to task through XCom and
 written by notify to reports/retrain/<run_id>.json and to
 gs://distillate-mlops-data/deployments/retrain/ (for the demo app's Status page).

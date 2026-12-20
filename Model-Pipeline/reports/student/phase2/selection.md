@@ -2,7 +2,7 @@
 
 Rule: among candidates (distilbert-mixed, distilbert-mixed-5ep, minilm-mixed, modernbert-mixed) that pass the bias check (configs/gate.yaml bias section (slice FPR gap), no production model), highest validation mean AUC; ties by validation mean PR-AUC (tie: within 0.0002 AUC). The CPU latency budget (p95_ms <= 50 ms, batch size 1) is reported, not enforced.
 
-Note: Candidates and latency enforcement were set on 2026-11-13, after the Phase 2 run: the ablation and attribution arms are controls, and no fp32 ONNX package meets the 50 ms p95 budget (2 threads, batch 1), so the budget is reported here and enforced on the int8 package in Phase 3 (work plan v4: int8, then MiniLM-L12 or a shorter maximum length).
+Note: Candidates and latency enforcement were set on 2026-11-13, after the Phase 2 run: the ablation and attribution arms are controls, and no fp32 ONNX package meets the 50 ms p95 budget (2 threads, batch 1), so the budget is reported here and enforced on the int8 package in Phase 3 (first int8, then MiniLM-L12 or a shorter maximum length).
 
 **Selected: `distilbert-mixed-5ep`** (`student-distilbert-mixed-5ep-20261112T210931Z`): validation mean AUC 0.99368, PR-AUC 0.7678, latency p95 144.3 ms on 2 threads.
 

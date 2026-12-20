@@ -11,7 +11,7 @@
       "modernbert-mixed"
     ],
     "order": "highest validation mean AUC; ties by validation mean PR-AUC",
-    "note": "Candidates and latency enforcement were set on 2026-11-13, after the Phase 2 run: the ablation and attribution arms are controls, and no fp32 ONNX package meets the 50 ms p95 budget (2 threads, batch 1), so the budget is reported here and enforced on the int8 package in Phase 3 (work plan v4: int8, then MiniLM-L12 or a shorter maximum length)."
+    "note": "Candidates and latency enforcement were set on 2026-11-13, after the Phase 2 run: the ablation and attribution arms are controls, and no fp32 ONNX package meets the 50 ms p95 budget (2 threads, batch 1), so the budget is reported here and enforced on the int8 package in Phase 3 (first int8, then MiniLM-L12 or a shorter maximum length)."
   },
   "selected": {
     "arm": "distilbert-mixed-5ep",

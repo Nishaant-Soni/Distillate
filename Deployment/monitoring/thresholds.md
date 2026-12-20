@@ -1,13 +1,12 @@
 # Alert thresholds
 
-Every threshold in the alert rules, what it watches, and why it is set where it is (work plan
-v4 section 5: "document the alert thresholds"). These are Phase 2 drafts against the mock;
+Every threshold in the alert rules, what it watches, and why it is set where it is. These are Phase 2 drafts against the mock;
 Phase 3 revisits them once the live endpoint and real traffic exist.
 
 The rules are in two files:
 
 - `prometheus/alert_rules.yml`, **active**: Prometheus loads it. Every rule uses only metrics
-  that exist today (the service's section 2.4 metrics and `scripts/canary.py`'s).
+  that exist today (the service's own metrics and `scripts/canary.py`'s).
 - `prometheus/alert_rules_planned.yml`, **planned**: not loaded yet. Each rule waits on a metric
   nothing emits yet, or on a continuous canary schedule. Move a rule into the active file once
   what it needs exists.
@@ -16,7 +15,7 @@ The rules are in two files:
   metrics. They send to Slack (contact point in `grafana/alerting/contact_points.yml`), on the ops
   VM only.
 
-Alerts are for people (work plan v5, 6.1): the automatic retraining trigger is the
+Alerts are for people: the automatic retraining trigger is the
 `check_thresholds` task in `drift_ingest_dag`, which checks its own limits after each batch and
 starts `retrain_dag` with a cooldown, without depending on any alert. Rules labelled
 `action: retrain` mirror the conditions `check_thresholds` retrains on (canary AUC drop,
@@ -196,7 +195,7 @@ batch has about 4 threats, so threat AUC moves by about 0.25 by chance).
 
 ## Metric names
 
-The service metrics are exactly the v4 section 2.4 names. The others:
+The service metrics are exactly the names in `Data-Pipeline/CONTRACTS.md`, section 4. The others:
 
 | Metric | Labels | Source | Status |
 |---|---|---|---|
