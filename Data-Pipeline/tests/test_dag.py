@@ -52,7 +52,7 @@ def test_every_task_is_bounded_by_a_timeout():
 
 
 def test_acquisition_retries_twice_with_a_two_minute_delay():
-    # The only task that reaches the network; work plan task defaults.
+    # The only task that reaches the network.
     acquire = graph.BY_ID["acquire"]
     assert (acquire.retries, acquire.retry_delay_minutes) == (2, 2)
 

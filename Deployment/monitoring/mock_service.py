@@ -1,16 +1,16 @@
-"""Mock of the serving API (work plan v4, section 2.4), for building monitoring before Phase 3.
+"""Mock of the serving API, for building monitoring before Phase 3.
 
     POST /predict   {"text": "..."} -> scores, flagged, flag, low_confidence, model_version,
-                    latency_ms, exactly as section 2.4 specifies
+                    latency_ms, exactly as CONTRACTS.md section 4 specifies
     GET  /health    {"status": "ok", "model_version": "..."}
-    GET  /metrics   Prometheus text with the section 2.4 metric names, counted from the traffic
+    GET  /metrics   Prometheus text with the serving API's metric names, counted from the traffic
                     this mock actually receives, plus any *.prom files in --textfile-dir
                     (for example the canary's reports/canary/canary.prom)
 
 Scores are made up but deterministic: each comment's text hash gives a base score, skewed
 so that roughly 10% of comments are flagged, like real traffic, instead of the ~98% that
 six independent random scores would give. They carry no signal, so canary AUCs against
-this mock sit near 0.5. Text is never logged or stored (section 2.4); only its hash is used.
+this mock sit near 0.5. Text is never logged or stored; only its hash is used.
 
 Standard library only, so it runs anywhere Python 3.10+ does:
 
@@ -43,7 +43,7 @@ SCORE_BUCKETS = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
 
 
 def score(text: str) -> dict:
-    """A section 2.4 response for ``text``. Deterministic: the same text, the same answer."""
+    """A serving API response for ``text``. Deterministic: the same text, the same answer."""
     digest = hashlib.sha256(text.encode("utf-8")).digest()
     base = (int.from_bytes(digest[:8], "big") / 2**64) ** 6  # P(base >= 0.5) is about 0.11
     scores = {label: round(base * LABEL_WEIGHTS[label], 4) for label in LABELS}
@@ -86,7 +86,7 @@ class Histogram:
 
 
 class Metrics:
-    """The section 2.4 metrics, updated as requests arrive. Thread-safe."""
+    """The serving API's metrics, updated as requests arrive. Thread-safe."""
 
     def __init__(self):
         self.lock = threading.Lock()

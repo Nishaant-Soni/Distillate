@@ -1,4 +1,4 @@
-"""The model pipeline's single entry point (work plan v4 §5.1).
+"""The model pipeline's single entry point.
 
     python -m src.pipeline.run --config configs/student.yaml --set loss.alpha=0.34 ...
 
@@ -10,7 +10,7 @@ In order, for the student the config gives:
    builds it from the competition files). Loaded before training, so a missing table fails
    in seconds, not after an hour. Their hash is logged.
 2. **Train** (``src.student.train``): the model, ``thresholds.json``, the validation
-   prediction file, and the §2.5 package when ``package.enabled``.
+   prediction file, and the model package when ``package.enabled``.
 3. **Validate.** Prediction files for the gate, H2, bias and obfuscation sets next to
    ``val.parquet`` (``src.student.evaluate``), the gold-label files (``<run>/gold/``, no text),
    and every metric (``src.eval.metrics``) in ``<run>/eval/metrics.json``.

@@ -1,6 +1,6 @@
 # Phase 2 student results
 
-The reported run of the student lane (work plan v4 §5): eight arms trained under identical
+The reported run of the student lane: eight arms trained under identical
 conditions, scored on every evaluation set, checked for bias, timed on CPU, compared with
 bootstrap intervals, and one selected.
 
@@ -122,5 +122,5 @@ drift data for news-comment traffic.
 **Latency** (fp32 ONNX, batch 1, 2 threads, Kaggle's Xeon 2.0 GHz, tokenization included, 300
 validation comments): DistilBERT p50 30 ms, p95 144 to 147 ms; MiniLM 20 / 103 ms; ModernBERT
 75 / 373 ms. p95 is the time at the full 256 tokens: 6.5% of training comments reach it, so p95 and p99
-are almost equal. Phase 3's levers, in the work plan's order: int8 (with the parity check
+are almost equal. Phase 3's levers, in order: int8 (with the parity check
 under 0.002 AUC), then MiniLM-L12 or 128 tokens (−0.0013 gate AUC).

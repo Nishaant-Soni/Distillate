@@ -12,8 +12,6 @@ experiments, an automatic quality and bias gate, a model registry, CI/CD deploys
 monitoring with drift detection, and drift-triggered retraining that deploys a new model only if
 it passes the same gate.
 
-**Course:** IE7374 Machine Learning Operations, Northeastern University (Prof. Ramin Mohammadi)
-
 **Live:**
 
 | | |
@@ -132,4 +130,4 @@ Vaishnavi Hemal Jariwala, Nishaant Sitendra Soni, Ruchita Yogesh Patil, Praniti 
 
 ## License
 
-Code: see `LICENSE`. Datasets keep their own licenses (above). Trained model weights are not published outside the course without instructor approval.
+Code: see `LICENSE`. Datasets keep their own licenses (above). Trained model weights are not published.

@@ -1,6 +1,6 @@
 # Demo app (`Deployment/frontend/`)
 
-Streamlit app with two tabs under one "Distillate" title (work plan v5, section 6). Live at
+Streamlit app with two tabs under one "Distillate" title. Live at
 https://distillate-frontend-x26zqukapq-ue.a.run.app, on the live `distillate-api`: v1 from Nov 24,
 v3 (v1's int8 package) since Dec 4.
 
@@ -26,7 +26,7 @@ v3 (v1's int8 package) since Dec 4.
   pointing to `Deployment/README.md` 4.3: Grafana runs on the ops VM, whose address changes at
   each start, so there is no fixed link). Anything that doesn't exist yet shows as "not yet". **Who ran a deploy is never shown** (the page is public; the
   record stays in the log and the run).
-  * **The `@staging` flag** (v5 section 6.1): `@staging` newer than `@production` with no
+  * **The `@staging` flag:** `@staging` newer than `@production` with no
     deployment line naming it means a requested deploy never ran (a replaced deploy run never
     starts, so it leaves no line and no Slack message). When a line shows the deploy ran and
     failed, it says that instead. A version **registered before the first deployment record**

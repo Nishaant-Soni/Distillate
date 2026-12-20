@@ -1,4 +1,4 @@
-# The demo app's Cloud Run service (work plan v5, section 6): its own service, with session
+# The demo app's Cloud Run service: its own service, with session
 # affinity. deploy_frontend.sh fills the ${...} fields (render_service.py) and applies it with
 # `gcloud run services replace`; an unfilled field stops the deploy.
 apiVersion: serving.knative.dev/v1

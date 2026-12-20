@@ -1,11 +1,11 @@
-"""int8 model package from an fp32 one (work plan v5 §6, serving model decision).
+"""int8 model package from an fp32 one.
 
 ONNX Runtime dynamic quantization: weights stored as int8, activations quantized per batch at
-run time, so no calibration set is needed. The output is a complete §2.5 package (same
+run time, so no calibration set is needed. The output is a complete model package (same
 tokenizer, same interface) that serving loads unchanged.
 
 Accepted only if it keeps the fp32 model's quality on validation: the mean AUC over the six
-labels may drop by at most ``max_auc_drop`` (0.002, v5 §6). The per-label thresholds are
+labels may drop by at most ``max_auc_drop`` (0.002). The per-label thresholds are
 re-chosen on validation from the int8 scores (``thresholds.choose``, as in training), because
 quantization shifts probabilities slightly and the fp32 thresholds were tuned on fp32 scores.
 
@@ -218,7 +218,7 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--package", required=True, help="the fp32 §2.5 package")
+    parser.add_argument("--package", required=True, help="the fp32 model package")
     parser.add_argument("--out", required=True, help="folder for the int8 package")
     parser.add_argument("--val", required=True,
                         help="validation parquet with id, text and the six labels")

@@ -1,4 +1,4 @@
-"""Retraining: the steps of retrain_dag (work plan v5 6.1, Model-Pipeline/docs/retraining.md).
+"""Retraining: the steps of retrain_dag (Model-Pipeline/docs/retraining.md).
 
 One run of retrain_dag takes a retraining request through seven steps:
 

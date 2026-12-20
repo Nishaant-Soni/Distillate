@@ -1,5 +1,4 @@
-"""Out-of-fold TF-IDF scores for the training set, and the stack check that depends on them
-(implementation plan, Step 6b).
+"""Out-of-fold TF-IDF scores for the training set, and the stack check that depends on them.
 
 The stack combines the teacher's logit with TF-IDF's score. A TF-IDF model scoring its own
 training rows nearly reproduces their gold labels, so every training row's TF-IDF score must

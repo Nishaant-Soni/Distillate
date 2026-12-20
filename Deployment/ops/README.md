@@ -1,6 +1,6 @@
 # Ops VM and project setup
 
-Owner: Vaishnavi. Work plan v5 6.1.
+Owner: Vaishnavi.
 
 ## `Deployment/setup_gcp.sh`
 
@@ -86,4 +86,4 @@ gcloud compute instances reset distillate-ops --zone us-east1-b --project distil
 
 * An e2-standard-2 costs about $0.067 an hour, so about $1.60 a day.
 * The 60 GB balanced disk costs about $6 a month.
-* The nightly shutdown is off from Nov 25 to Dec 7 (work plan 6.1).
+* The nightly shutdown is off from Nov 25 to Dec 7.

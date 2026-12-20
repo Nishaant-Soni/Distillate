@@ -276,7 +276,7 @@ def flag_rate_drift(predictions: pd.DataFrame, reference_rate: float | None,
     first drift batches, or canary_civil), not on Wikipedia: thresholds tuned on Wikipedia
     don't transfer to Civil, so a Wikipedia rate would differ from every Civil batch for
     that reason alone. On Civil, both the reference and the batch should take the flag from
-    the five flagged_<label> columns, leaving severe_toxicity out (work plan v4 section 2.2).
+    the five flagged_<label> columns, leaving severe_toxicity out.
     Without a reference, PSI is None and status "unknown".
     """
     warn, alert, eps = _thresholds(cfg["drift"])

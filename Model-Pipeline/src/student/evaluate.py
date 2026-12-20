@@ -1,11 +1,11 @@
 """Score a trained run on the evaluation sets, measure CPU latency, and the truncation sweep.
 
-Prediction files (CONTRACTS.md §2.2) go next to the run's ``predictions/val.parquet``, named by
+Prediction files (CONTRACTS.md §2) go next to the run's ``predictions/val.parquet``, named by
 the stems in ``configs/gate.yaml`` (``gate``, ``bias_eval``) plus ``h2_eval`` and
 ``obfuscation``, with the run's ``thresholds.json`` copied beside them, so the folder is what
 ``src.eval.gate --candidate`` reads. No text is written.
 
-Latency (work plan v4: batch size 1, measured in the evaluation step) runs the §2.5 package's
+Latency (batch size 1, measured in the evaluation step) runs the package's
 ``model.onnx`` with ONNX Runtime on CPU, one comment per call, tokenization included, on real
 comments (their own lengths, truncated at the model's ``max_length``).
 

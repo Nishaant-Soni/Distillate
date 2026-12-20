@@ -91,7 +91,7 @@ thresholds:
   min: 0.01
   max: 0.99
 
-# The §2.5 model package (src/student/package.py): model.onnx, tokenizer/, thresholds.json,
+# The model package (src/student/package.py): model.onnx, tokenizer/, thresholds.json,
 # meta.json, built into <run>/package/ after training when enabled (the candidate runs, not
 # every sweep trial). The ONNX export is checked against PyTorch at these lengths and batches.
 package:

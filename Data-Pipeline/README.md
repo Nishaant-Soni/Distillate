@@ -515,7 +515,7 @@ Files with different columns share a schema through **TFDV environments**, so a 
 | Inferred string vocabularies removed | otherwise every new publication or article id would be an anomaly |
 | Raw identity scores may be missing | most raw Civil rows were never shown to identity annotators (about 78% are empty) |
 
-The work plan's "language is English" rule is not checked: neither Kaggle source has a language field. Both datasets are English-only by construction.
+The rule that comments are English is not checked: neither Kaggle source has a language field. Both datasets are English-only by construction.
 
 Timestamps are converted to ISO strings and booleans to 0/1 before TFDV reads them, since TFDV handles neither. The two 1.8M-row Civil train files are validated on a seeded sample of `validation.raw_civil_stats_sample` (100,000) rows.
 
@@ -535,7 +535,7 @@ If a schema file is missing, the stage stops and says to run `--infer`. On the o
 
 **Statistics:** the TFDV statistics for every validated file are saved as text protos in `reports/schema/stats/`, mirroring the target names (for example `reports/schema/stats/processed/civil/drift.pbtxt`). Each entry in `validation.json` links to its statistics file. They let two runs be compared feature by feature (`tfdv.load_stats_text`, then `tfdv.visualize_statistics(lhs, rhs)` or a skew/drift comparator), and they are the baseline the monitoring phase's drift checks read.
 
-The `text` column's most-frequent-values lists are removed before saving, because they hold real comments and the Kaggle competition rules keep comment text out of the repository (work plan v3, section 2.2). The `id`, `article_id` and `created_date` lists are removed too, since nearly every value is unique and they only add size. Counts, lengths and uniqueness statistics, and every other column's statistics, are kept.
+The `text` column's most-frequent-values lists are removed before saving, because they hold real comments and the Kaggle competition rules keep comment text out of the repository. The `id`, `article_id` and `created_date` lists are removed too, since nearly every value is unique and they only add size. Counts, lengths and uniqueness statistics, and every other column's statistics, are kept.
 
 **Where they live:** the statistics are versioned with **DVC**, not Git. The `dvc_version` task adds `reports/schema/stats` alongside `data/raw` and `data/processed`, so each data version and the statistics describing it share one DVC commit, and Git holds only the pointer `reports/schema/stats.dvc` (section 7).
 

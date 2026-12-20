@@ -1,4 +1,4 @@
-"""The selection rule (work plan v4 §5): which trained student becomes the candidate.
+"""The selection rule: which trained student becomes the candidate.
 
 Among the candidates that pass
 

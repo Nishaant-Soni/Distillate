@@ -1,4 +1,4 @@
-"""The §2.4 API: response shape and decisions, input validation, rate limiting, metrics, and
+"""The serving API: response shape and decisions, input validation, rate limiting, metrics, and
 no comment text in logs."""
 
 from __future__ import annotations

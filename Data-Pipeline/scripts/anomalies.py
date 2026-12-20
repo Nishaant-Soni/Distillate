@@ -1,6 +1,6 @@
 """Run every data anomaly check over the pipeline's outputs.
 
-Each check has a severity (work plan, Phase 1):
+Each check has a severity:
 
     fail  raw row counts differ from the expected counts in config
     fail  an id appears in two sets that must not share comments
@@ -45,7 +45,7 @@ TASK_ID = "anomalies"
 WIKIPEDIA_SETS = ("train", "val", "gate", "canary_wikipedia")
 CIVIL_SETS = ("h2_eval", "canary_civil", "bias_eval")
 # Pairs of sets that may share ids. Identities test is an annotated subset of
-# Civil test, so bias_eval can contain h2_eval comments. The work plan's second
+# Civil test, so bias_eval can contain h2_eval comments. The second
 # allowed exception is obfuscation against gate; it needs no entry here because
 # obfuscate rewrites every id as "<original_id>_obf", so the sets cannot collide.
 ALLOWED_OVERLAPS = frozenset({frozenset({"h2_eval", "bias_eval"})})

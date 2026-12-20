@@ -2,7 +2,7 @@
 # place of prometheus.yml. No mock: on the VM, Prometheus scrapes the Pushgateway, where the
 # canary and drift_ingest_dag push their metrics after each batch.
 #
-# The serving API's own metrics aren't scraped from here (work plan v5 2.4 and 6.1): on Cloud Run,
+# The serving API's own metrics aren't scraped from here: on Cloud Run,
 # service metrics (latency, requests, errors, instances) come from Cloud Run's built-in Cloud
 # Monitoring metrics, which Grafana reads through its Google Cloud Monitoring data source. No
 # sidecar. /metrics on the service is kept for local docker-compose runs (prometheus.yml).

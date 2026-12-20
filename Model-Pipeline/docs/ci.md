@@ -3,7 +3,7 @@
 **Owner:** Vaishnavi · **Workflow:** `.github/workflows/model-ci.yml` · **Helpers:**
 `src/pipeline/ci.py`, `register_model.py` · **Tests:** `tests/pipeline/test_ci.py`
 
-This implements the work plan's section 5.1: a push that changes model code trains a candidate on
+A push that changes model code trains a candidate on
 GCP, gates it automatically, and registers it only if it passes. A Slack message goes out in
 every case.
 
@@ -73,8 +73,8 @@ The run folder, which `python -m src.pipeline.ci check-outputs` checks before th
 
 | Path | Contents |
 |---|---|
-| `package/` | the section 2.5 package (`src.student.package`): `model.onnx`, `tokenizer/`, `thresholds.json`, `meta.json` with `model_version` and `mlflow_run_id` |
-| `predictions/val.parquet`, `gate.parquet`, `bias_eval.parquet` | prediction files (CONTRACTS.md §2.2) on validation, the gate set and the Civil bias set |
+| `package/` | the model package (`src.student.package`): `model.onnx`, `tokenizer/`, `thresholds.json`, `meta.json` with `model_version` and `mlflow_run_id` |
+| `predictions/val.parquet`, `gate.parquet`, `bias_eval.parquet` | prediction files (CONTRACTS.md §2) on validation, the gate set and the Civil bias set |
 | `gold/val.parquet`, `gate.parquet`, `bias_eval.parquet` | `id` and the label columns, plus the identity columns for `bias_eval`; never text |
 
 The file stems come from `configs/gate.yaml` (`splits`). If the gate scores the 20,000-row gate

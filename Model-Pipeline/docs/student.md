@@ -106,8 +106,8 @@ Each run writes `outputs/student/<run_name>-<UTC time>/` (gitignored):
 | `model/meta.json` | lineage: `model_version`, model id, `max_length`, `labels`, `alpha`, `temperature`, `teacher_version`, `teacher_model_version`, `prompt_version`, `stack_sha256`, soft-label arm and check, training-data SHA-256, seed, code commit, MLflow run id |
 | `model/thresholds.json` | per-label decision thresholds chosen on validation: `{"toxicity": 0.41, ...}` and nothing else (the format the gate, sensitivity analysis, and serving read) |
 | `model/thresholds_report.json` | the method, and per label F1, precision, recall, and flag rate at the threshold and at 0.5 |
-| `package/` | with `package.enabled: true`: the §2.5 model package (below) |
-| `predictions/val.parquet` | prediction file per CONTRACTS.md §2.2: `id`, `p_<label>` ×6, `model_version` |
+| `package/` | with `package.enabled: true`: the model package (below) |
+| `predictions/val.parquet` | prediction file per CONTRACTS.md §2: `id`, `p_<label>` ×6, `model_version` |
 | `splits/{train,val}_ids.txt` | the exact rows used |
 | `metrics.json`, `summary.json` | per-label AUC, PR-AUC, ECE, and Brier on validation; run summary with history |
 
@@ -123,18 +123,18 @@ instead, which will be the team VM in Phase 2. To browse the local store:
 cut-off that maximizes F1 on the validation split, searched over the predicted scores within
 [0.01, 0.99] and the two bounds, so a best cut above 0.99 is capped at 0.99 rather than
 dropped. Ties go to the higher threshold. Thresholds are stored unrounded (rounding could move
-one past the score it was chosen at). Validation sets thresholds (v4 §5.1); the gate set never
+one past the score it was chosen at). Validation sets thresholds; the gate set never
 does. To recompute for any prediction file:
 `python -m src.student.thresholds --pred <val predictions> --gold <val parquet> --out <folder>`.
 
-**Package** (`src/student/package.py`, work plan v4 §2.5), built from a run's `model/` folder:
+**Package** (`src/student/package.py`), built from a run's `model/` folder:
 
 | File | What |
 |---|---|
 | `model.onnx` | one self-contained file; inputs `input_ids`, `attention_mask` (int64, dynamic batch and sequence, up to the model's 512 positions), output `logits` (batch, 6) in label order; torch's dynamo exporter, opset 18 |
 | `tokenizer/` | the `save_pretrained` tokenizer |
 | `thresholds.json` | copied from the run |
-| `meta.json` | the §2.5 fields (`model_version`, `training_data_dvc_hash`, `alpha`, `temperature`, `teacher_version`, `teacher_model_version`, `prompt_version`, `stack_sha256`) plus `max_length`, `labels`, `thresholds`, the ONNX export record with its parity check, and the SHA-256 of every other file |
+| `meta.json` | the lineage fields (`model_version`, `training_data_dvc_hash`, `alpha`, `temperature`, `teacher_version`, `teacher_model_version`, `prompt_version`, `stack_sha256`) plus `max_length`, `labels`, `thresholds`, the ONNX export record with its parity check, and the SHA-256 of every other file |
 
 The build compares ONNX Runtime with PyTorch on the same inputs at lengths 16, 64, 128 and 256,
 batch sizes 1 and 4, and stops if any logit differs by more than 1e-3. A pretrained DistilBERT

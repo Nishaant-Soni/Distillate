@@ -1,6 +1,6 @@
 # Load test and H3 (`Deployment/loadtest/`)
 
-Work plan v5 §6, Shivam's lane:
+Shivam's lane:
 
 - **Serving model decision:** int8 DistilBERT (v1 quantized) vs v2 MiniLM, at batch size 1 on the
   Cloud Run CPU size (2 vCPU, 2 GiB). Promote whichever passes the gate and meets the 50 ms p95

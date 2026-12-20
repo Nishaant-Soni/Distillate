@@ -1,4 +1,4 @@
-"""Results plots (work plan v4 §5): per-label AUC and PR-AUC across arms, per-label confusion
+"""Results plots: per-label AUC and PR-AUC across arms, per-label confusion
 matrices at the tuned thresholds, and the H1 / H2 comparison.
 
 PNG files for MLflow and the README. Each arm keeps one color in every chart (a fixed order,

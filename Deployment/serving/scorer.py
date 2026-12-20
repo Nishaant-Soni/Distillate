@@ -1,4 +1,4 @@
-"""Scores comments with a model package (work plan v5 §2.5): the inference behind /predict.
+"""Scores comments with a model package: the inference behind /predict.
 
 A package folder holds ``model.onnx`` (inputs ``input_ids`` and ``attention_mask``, int64,
 dynamic batch and sequence; output ``logits`` (batch, 6) in LABELS order), ``tokenizer/``,
@@ -77,7 +77,7 @@ def check_package(folder: str | Path) -> list[str]:
 
 def decide(scores: Mapping[str, float], thresholds: Mapping[str, float],
            margin: float) -> dict[str, Any]:
-    """§2.4 decisions: ``flagged`` per label (score at or above its threshold), ``flag``
+    """The API's decisions: ``flagged`` per label (score at or above its threshold), ``flag``
     (any label flagged), ``low_confidence`` (any score within ``margin`` of its threshold)."""
     flagged = {label: bool(scores[label] >= thresholds[label]) for label in LABELS}
     return {

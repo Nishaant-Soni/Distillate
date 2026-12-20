@@ -1,4 +1,4 @@
-# Cloud Run service distillate-api (work plan v5 6.1). Concurrency and max instances are set by
+# Cloud Run service distillate-api. Concurrency and max instances are set by
 # Shivam's load test (Deployment/loadtest, reports/loadtest_*.json, int8 v1, 2026-12-04):
 #   - concurrency 4: one instance sustains 40 comments/s (30/s with a wide margin, p95 330 ms)
 #     and tops out near 39/s; at concurrency 2 it tops out near 27/s with higher latency at

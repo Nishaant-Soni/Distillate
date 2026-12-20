@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
-# Distillate training image: the model pipeline's single entry point, src.pipeline.run
-# (work plan v4 §5.1). The same image runs locally, on Vertex AI (one T4) and in CI.
+# Distillate training image: the model pipeline's single entry point, src.pipeline.run.
+# The same image runs locally, on Vertex AI (one T4) and in CI.
 #
 # Build from the repository root (the pipeline reads Data-Pipeline/data/splits, and DVC reads
 # need the Git and DVC metadata):

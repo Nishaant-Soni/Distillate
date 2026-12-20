@@ -1,4 +1,4 @@
-# Deployment CI: lint and tests for Deployment/ on every PR that touches it (work plan v5, 6).
+# Deployment CI: lint and tests for Deployment/ on every PR that touches it.
 # Owner: Ruchita. Location: .github/workflows/deployment-ci.yml
 #
 # Covers each Deployment/ component that exists: serving/, deploy/, frontend/, loadtest/. A component

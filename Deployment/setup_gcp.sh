@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Everything Distillate needs in a GCP project (work plan v5 6.1). A project owner runs it once;
+# Everything Distillate needs in a GCP project. A project owner runs it once;
 # it is safe to run again: whatever exists is kept, and role grants that are already there are
 # no-ops. Owner: Vaishnavi.
 #

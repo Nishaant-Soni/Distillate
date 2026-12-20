@@ -1,5 +1,5 @@
 """H3: what serving the student costs against serving the teacher, at the same request rate,
-next to the accuracy difference (work plan v5 §6, Shivam).
+next to the accuracy difference.
 
     python h3_report.py --sweep reports/loadtest_sweep.json --student-arm distilbert-mixed-5ep \\
         [--int8-meta <int8 package>/meta.json \

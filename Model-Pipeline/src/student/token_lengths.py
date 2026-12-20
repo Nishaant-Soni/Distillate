@@ -1,7 +1,7 @@
 """How many training comments the student's tokenizer cuts at each candidate max length.
 
-Decides ``model.max_length`` (128 unless the truncation share at 128 is large; Team Work
-Plan §4). Writes counts and percentiles only, never text, to
+Decides ``model.max_length`` (128 unless the truncation share at 128 is large).
+Writes counts and percentiles only, never text, to
 ``artifacts/student/token_lengths_<model>.json``.
 
     python -m src.student.token_lengths --set paths.raw_train=/kaggle/working/wiki_train_raw.parquet

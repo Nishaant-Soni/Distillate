@@ -1,11 +1,11 @@
-"""The model package (work plan v4 §2.5): what the registry stores and serving loads.
+"""The model package: what the registry stores and serving loads.
 
     <package>/
         model.onnx          inputs input_ids, attention_mask (int64, dynamic batch and
                             sequence); output logits (batch, 6), in LABELS order
         tokenizer/          save_pretrained tokenizer
         thresholds.json     per label, chosen on validation (thresholds.py)
-        meta.json           §2.5 lineage plus max_length, labels, the ONNX export and its
+        meta.json           lineage plus max_length, labels, the ONNX export and its
                             parity check, and the SHA-256 of every other file
 
 Built from a training run folder (``<run>/model``: weights, tokenizer, meta.json,
@@ -37,7 +37,7 @@ INPUTS = ("input_ids", "attention_mask")
 OUTPUT = "logits"
 DEFAULTS = {"opset": 18, "parity_lengths": [16, 64, 128, 256], "parity_batch_sizes": [1, 4],
             "max_abs_logit_diff": 1e-3}
-# Meta fields v4 §2.5 requires, copied from the run's meta.json.
+# Meta fields the model package requires, copied from the run's meta.json.
 SECTION_2_5 = ("model_version", "training_data_dvc_hash", "alpha", "temperature",
                "teacher_version", "teacher_model_version", "prompt_version", "stack_sha256")
 # Neutral filler for the parity check when no texts are given: no comment text needed.
@@ -144,7 +144,7 @@ def parity(model, tokenizer, onnx_path: str | Path, texts: Sequence[str],
 def build_package(run_dir: str | Path, out: str | Path,
                   settings: Mapping[str, Any] | None = None,
                   texts: Sequence[str] | None = None) -> dict[str, Any]:
-    """Build the §2.5 package from ``<run_dir>/model`` into ``out``; return its meta.json.
+    """Build the model package from ``<run_dir>/model`` into ``out``; return its meta.json.
 
     The package is built in a local temporary folder and then copied to ``out``. The ONNX
     exporter's external-data writer is refused (Permission denied) on a mounted bucket such as
@@ -245,7 +245,7 @@ def verify_package(folder: str | Path) -> list[str]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build the §2.5 model package from a run.")
+    parser = argparse.ArgumentParser(description="Build the model package from a run.")
     parser.add_argument("--run-dir", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--opset", type=int, default=DEFAULTS["opset"])

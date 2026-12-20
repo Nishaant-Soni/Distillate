@@ -1,4 +1,4 @@
-# Serving settings (work plan v5 §2.4, §6.1). Baked into the image next to app.py.
+# Serving settings. Baked into the image next to app.py.
 # Environment variables override a few of them at run time, for Cloud Run and the load test:
 #   DISTILLATE_PACKAGE_DIR            package_dir
 #   DISTILLATE_RATE_LIMIT_PER_MINUTE  rate_limit.requests_per_minute (0 turns the limit off)

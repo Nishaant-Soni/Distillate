@@ -1,4 +1,4 @@
-"""The §2.5 model package from a trained tiny model: files, meta.json, ONNX, verification."""
+"""The model package from a trained tiny model: files, meta.json, ONNX, verification."""
 
 import json
 import shutil

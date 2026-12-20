@@ -1,7 +1,7 @@
 """Generate Grafana's alert rules from the Prometheus rule file, so the two never drift apart.
 
-Work plan v5, 6.1: Grafana on the ops VM "has two data sources (Google Cloud Monitoring and
-Prometheus)... Its alert rules send to Slack", and the model and drift rules stay on Prometheus.
+Grafana on the ops VM has two data sources (Google Cloud Monitoring and
+Prometheus), and its alert rules send to Slack; the model and drift rules stay on Prometheus.
 Prometheus here has no Alertmanager, so its own rules can fire but notify no one. Grafana's
 alerting does the notifying: each active rule in prometheus/alert_rules.yml becomes a Grafana
 alert rule that runs the same PromQL against the Prometheus data source, with the same for,

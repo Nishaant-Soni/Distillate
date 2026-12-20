@@ -1,6 +1,5 @@
-# Grafana's two data sources (work plan v5, 6.1: "Grafana on the ops VM has two data sources
-# (Google Cloud Monitoring and Prometheus) and one set of dashboards"). Fixed uids, which the
-# dashboard JSON and the alert rules point at.
+# Grafana's two data sources: Google Cloud Monitoring and Prometheus, with one set of
+# dashboards. Fixed uids, which the dashboard JSON and the alert rules point at.
 apiVersion: 1
 
 datasources:

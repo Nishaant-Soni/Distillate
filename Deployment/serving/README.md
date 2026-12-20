@@ -1,13 +1,13 @@
 # Serving (`Deployment/serving/`)
 
-The Distillate API (work plan v5 §2.4): FastAPI over ONNX Runtime, CPU only, with one model
-package (§2.5) baked into the image. Cloud Run service `distillate-api`, us-east1.
+The Distillate API: FastAPI over ONNX Runtime, CPU only, with one model
+package baked into the image. Cloud Run service `distillate-api`, us-east1.
 
 | Endpoint | Returns |
 |---|---|
 | `POST /predict` `{"text": "..."}` | `scores`, `flagged`, `flag`, `low_confidence`, `model_version`, `latency_ms` |
 | `GET /health` | `{"status": "ok", "model_version": "..."}` |
-| `GET /metrics` | Prometheus text with the §2.4 metric names, for local docker-compose. **Off on Cloud Run** (404): nothing scrapes it there, since service metrics come from Cloud Monitoring and model metrics from the batch jobs (`expose_metrics` in config.yaml) |
+| `GET /metrics` | Prometheus text with the metric names in `Data-Pipeline/CONTRACTS.md` section 4, for local docker-compose. **Off on Cloud Run** (404): nothing scrapes it there, since service metrics come from Cloud Monitoring and model metrics from the batch jobs (`expose_metrics` in config.yaml) |
 
 - `flagged[label]` is `score >= thresholds.json[label]`; `flag` is any label flagged;
   `low_confidence` is any score within `low_confidence_margin` (0.1) of its threshold.

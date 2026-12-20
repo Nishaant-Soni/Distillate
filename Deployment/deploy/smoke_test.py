@@ -1,4 +1,4 @@
-"""Smoke test a deployed revision before it gets traffic (work plan v5, section 6.1).
+"""Smoke test a deployed revision before it gets traffic.
 
 Owner: Ruchita. Called by deploy.sh on the revision's tagged URL (no traffic yet):
 
@@ -9,7 +9,7 @@ Owner: Ruchita. Called by deploy.sh on the revision's tagged URL (no traffic yet
    response must report the same model_version, scores within ``--tolerance`` of the
    package's own, flagged[label] exactly when the score reaches that label's threshold (not
    judged when the score is within ``--tolerance`` of it, since serving may round scores but
-   flag on the unrounded ones), and flag exactly when any label is flagged (section 2.4).
+   flag on the unrounded ones), and flag exactly when any label is flagged (CONTRACTS.md section 4).
 
 Exit 0 when everything passes, 1 otherwise; ``--out`` gets a JSON summary either way.
 Standard library only, so it runs anywhere deploy.sh does.

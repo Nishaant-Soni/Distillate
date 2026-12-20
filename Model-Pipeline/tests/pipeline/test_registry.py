@@ -137,7 +137,7 @@ def test_incomplete_package_is_refused(cfg, store, tmp_path):
 
 
 def test_onnx_package_from_src_student_package_is_accepted(cfg, store, tmp_path):
-    """The section 2.5 layout: model.onnx, tokenizer/ folder, thresholds.json, meta.json."""
+    """The model package layout: model.onnx, tokenizer/ folder, thresholds.json, meta.json."""
     package = tmp_path / "packages" / "student-onnx"
     (package / "tokenizer").mkdir(parents=True)
     (package / "tokenizer" / "tokenizer.json").write_text("{}")

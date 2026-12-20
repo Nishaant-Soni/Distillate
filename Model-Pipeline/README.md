@@ -311,7 +311,7 @@ Compares the four score sources with the gold labels on train + validation (153,
 |---|---|---|
 | `release_batch` | checks batch k's schema, size and ids against `civil_drift_ids.csv`; once all 20 are done, evaluates the last batch (once) and skips the rest | same |
 | `compute_drift` | PSI of length, out-of-vocabulary rate and non-alphabetic share against the Wikipedia-train baseline (`Data-Pipeline/scripts/drift.py`, section 6.1) | adds a second reference from the first Civil batch |
-| `score_batch` | `POST /predict` (v4 §2.4) against a mock with the same response format; stores ids, text hashes and scores, never text; plus flag-rate drift (status unknown until a Civil reference rate is set) | the live endpoint (`drift_ingest.service_url`), with batched or parallel requests and per-request retries |
+| `score_batch` | `POST /predict` (`Data-Pipeline/CONTRACTS.md` section 4) against a mock with the same response format; stores ids, text hashes and scores, never text; plus flag-rate drift (status unknown until a Civil reference rate is set) | the live endpoint (`drift_ingest.service_url`), with batched or parallel requests and per-request retries |
 | `evaluate_previous` | AUC and F1 per label for the previous batch, with its delayed gold labels | same |
 | `merge_overrides` | stub | moderation-queue overrides from the GCS feedback log |
 | `finish_batch` | writes the batch record and moves the stream on | same, with the stream state kept in GCS |
@@ -324,7 +324,7 @@ On the real data, batch 0 gives input drift `warn` (length PSI 0.013, OOV 0.083,
 
 - `Data-Pipeline/tests/test_validate_teacher_shards.py` (8) and `test_merge_teacher_labels.py` (7): the teacher lane's fixtures (valid shards pass, a broken one gives exactly one error), wrong fingerprints, unreachable store and missing package, the contract table, TF-IDF manifest mismatches, missing soft labels, and failed, skipped or missing validation reports.
 - `Model-Pipeline/tests/data/test_load_data.py`: every table, teacher columns only on train/val, missing teacher scores per column, `tables=`, the two hashes, a missing file, and `rev=` through a stubbed DVC.
-- `Data-Pipeline/tests/test_drift_ingest.py` (12): one batch per run and evaluation of the previous one, the last batch evaluated once the stream is finished, input and flag-rate drift recorded, a missing drift baseline, zero latency kept, no text in predictions, the §2.4 response format, flags and `low_confidence`, wrong ids, missing columns, a missing batch file.
+- `Data-Pipeline/tests/test_drift_ingest.py` (12): one batch per run and evaluation of the previous one, the last batch evaluated once the stream is finished, input and flag-rate drift recorded, a missing drift baseline, zero latency kept, no text in predictions, the serving API's response format, flags and `low_confidence`, wrong ids, missing columns, a missing batch file.
 
 All use small made-up data and no network.
 
@@ -406,7 +406,7 @@ The image pins every version (`requirements-pipeline.txt`, CUDA 12.6 torch). CI 
 
 ## 4. Evaluation, gate and bias (Ruchita)
 
-Every model is scored the same way: a prediction file (`id`, `p_<label>`, `model_version`, CONTRACTS §2.2) and the gold labels go into one evaluation harness, the **gate** decides whether a candidate may be registered, and the **bias analysis** checks identity slices on the Civil bias set. Every student arm goes through the same code, and its metric definitions match the teacher's (4.1), so the numbers are comparable.
+Every model is scored the same way: a prediction file (`id`, `p_<label>`, `model_version`, CONTRACTS §2) and the gold labels go into one evaluation harness, the **gate** decides whether a candidate may be registered, and the **bias analysis** checks identity slices on the Civil bias set. Every student arm goes through the same code, and its metric definitions match the teacher's (4.1), so the numbers are comparable.
 
 | Document | What it covers |
 |---|---|
@@ -571,7 +571,7 @@ python -m src.pipeline.rollback_model --list
 
 Builds on #45 (drift metrics), #50 (canary) and #52 (dashboards and alert rules); this section describes their code, so it merges after them.
 
-Phase 2 builds the monitoring pieces against mocks (v4 §5), so Phase 3 only points them at the live endpoint: **drift metrics** for each batch of the Civil stream, a **canary** that replays labeled comments through the service, and **dashboards and alert rules** with documented thresholds.
+Phase 2 builds the monitoring pieces against mocks, so Phase 3 only points them at the live endpoint: **drift metrics** for each batch of the Civil stream, a **canary** that replays labeled comments through the service, and **dashboards and alert rules** with documented thresholds.
 
 ### 6.1 Drift metrics (`Data-Pipeline/scripts/drift.py`)
 
@@ -610,7 +610,7 @@ Every batch is `warn`, none reaches `alert`, and there is no trend from batch 0 
 
 ### 6.2 Canary replay (`Data-Pipeline/scripts/canary.py`)
 
-Real traffic has no labels, so the canary replays the labeled canary sets (`canary_wikipedia`, 2,000 comments, and `canary_civil`, 4,000) through any service following the serving API (v4 §2.4) and compares the answers with the known labels: AUC (from `scores`) and F1 (from `flagged`) per label, plus the precision, recall, F1 and false positive rate of the service's `flag`. Civil covers five labels (no `severe_toxicity`, v4 §2.2).
+Real traffic has no labels, so the canary replays the labeled canary sets (`canary_wikipedia`, 2,000 comments, and `canary_civil`, 4,000) through any service following the serving API (`Data-Pipeline/CONTRACTS.md` section 4) and compares the answers with the known labels: AUC (from `scores`) and F1 (from `flagged`) per label, plus the precision, recall, F1 and false positive rate of the service's `flag`. Civil covers five labels (no `severe_toxicity`, v4 §2.2).
 
 ```bash
 python -m scripts.canary --url http://127.0.0.1:8000    # from Data-Pipeline/
@@ -627,11 +627,11 @@ Against the mock (6.3), all 6,000 real canary comments are scored in about 4 s w
 
 | File | What it is |
 |---|---|
-| `mock_service.py` | Mock of the §2.4 service: `/predict`, `/health`, and `/metrics` with exactly the §2.4 metric names, counted from real traffic, plus the canary's `.prom` file. Flags about 11% of comments; bad input is a 422, not counted as a service error |
+| `mock_service.py` | Mock of the serving API: `/predict`, `/health`, and `/metrics` with exactly the API's metric names, counted from real traffic, plus the canary's `.prom` file. Flags about 11% of comments; bad input is a 422, not counted as a service error |
 | `prometheus/alert_rules.yml` | The **active** rules (9, service health and canary), using only metrics that exist today; Prometheus loads it |
 | `prometheus/alert_rules_planned.yml` | The **planned** rules (7), not loaded until Phase 3 provides what they need: latency (the int8 package's p95), the canary retrain rule (the promoted model's reference AUC) and drift (`drift_ingest_dag`'s metrics). All three `action: retrain` rules are here |
 | `prometheus/alert_rules_test.yml` | `promtool` unit tests: no flag-rate alert when traffic goes idle, service down fires, a missing canary fires |
-| `grafana/dashboards/distillate_dashboard.json` | v4 §6's panels: p50/p90/p95 latency, RPS, errors, flag rates, low confidence, canary AUC and flag precision/recall, drift PSI, delayed-label AUC; panels that need Phase 3 metrics are titled "(planned)", and instances and gate history are placeholders |
+| `grafana/dashboards/distillate_dashboard.json` | Panels: p50/p90/p95 latency, RPS, errors, flag rates, low confidence, canary AUC and flag precision/recall, drift PSI, delayed-label AUC; panels that need Phase 3 metrics are titled "(planned)", and instances and gate history are placeholders |
 | `thresholds.md` | every threshold and why (6.4) |
 | `docker-compose.yml` | Prometheus and Grafana, to view the drafts locally |
 
@@ -647,7 +647,7 @@ Against the mock (6.3), all 6,000 real canary comments are scored in about 4 s w
 | Drift beyond the known shift (planned) | 0.25 against Wikipedia | The known shift tops out near 0.18, so 0.25 means traffic unlike anything measured |
 | Flag-rate drift (planned) | 0.25, against a Civil reference | Wikipedia thresholds don't transfer to Civil (toxicity recall 38% on H2, 3.3) |
 | Service (active) | errors 2% / 5% (service-side only); flag rate outside 0.5x to 2x its 7-day average, only with real traffic | Bad client input doesn't count as an error; with no traffic the flag-rate ratio is 0, so without the traffic guard it would fire every quiet night. A halving or doubling of what gets flagged is worth a look before any labels arrive |
-| Latency (planned) | p95 50 ms (the int8 package, 3.3) | v4 §6's target applies to the int8 package: the measured fp32 p95 is 144 ms (3.3), so against fp32 it would fire constantly. Activates once the int8 p95 is measured |
+| Latency (planned) | p95 50 ms (the int8 package, 3.3) | The 50 ms target applies to the int8 package: the measured fp32 p95 is 144 ms (3.3), so against fp32 it would fire constantly. Activates once the int8 p95 is measured |
 | Canary missing or stale (active) | no run in 2 hours, or no canary series at all | `absent()` catches a series that disappears entirely, which the staleness check can't see |
 
 **Open for Phase 3:** the canary's mean AUC is fragile on rare labels. `canary_civil` has only 3 threat, 12 obscene and 14 identity_attack positives (against 286 for toxicity); with the mock's signal-free scores, threat landed at AUC 0.25 by chance and pulled the Civil mean to 0.42. Before the canary alert retrains anything, it should use a positives-weighted mean or toxicity AUC. The `civil_start` drift reference should be built from the first few batches or `canary_civil`, since 2,000 comments is a thin vocabulary for the OOV feature.
@@ -655,7 +655,7 @@ Against the mock (6.3), all 6,000 real canary comments are scored in about 4 s w
 ### 6.5 Tests
 
 - `Data-Pipeline/tests/test_drift.py` (16): PSI is 0 for identical distributions and stays finite with empty bins; each feature on known text; the baseline stores no words and is deterministic; a missing baseline is an error by default; a batch like training data shows no drift, while a shifted one alerts on every feature; flag-rate drift; JSON-ready results.
-- `Data-Pipeline/tests/test_canary.py` (23), against a local HTTP server following §2.4: a perfect service scores perfectly; five Civil labels; the Prometheus file parses; no comment text in the outputs; failed calls and bad responses, including NaN, out-of-range and non-numeric scores; a down service fails the health check before any replay; the CLI alerts on failure; mixed model versions warn.
-- `Deployment/monitoring/tests/` (22): the mock follows §2.4 (response shape, every metric name, counters following the traffic, cumulative histograms, no text in metrics), rejects bad input such as a lone surrogate as a counted 422, counts its own failures as 500s, and resolves a p95 near 144 ms; active rules and unplanned panels use only metrics that exist, with the canary's names read from `canary.py`; no active rule can retrain; the thresholds doc covers every rule. Plus `prometheus/alert_rules_test.yml` (`promtool test rules`).
+- `Data-Pipeline/tests/test_canary.py` (23), against a local HTTP server following the serving API: a perfect service scores perfectly; five Civil labels; the Prometheus file parses; no comment text in the outputs; failed calls and bad responses, including NaN, out-of-range and non-numeric scores; a down service fails the health check before any replay; the CLI alerts on failure; mixed model versions warn.
+- `Deployment/monitoring/tests/` (22): the mock follows the serving API (response shape, every metric name, counters following the traffic, cumulative histograms, no text in metrics), rejects bad input such as a lone surrogate as a counted 422, counts its own failures as 500s, and resolves a p95 near 144 ms; active rules and unplanned panels use only metrics that exist, with the canary's names read from `canary.py`; no active rule can retrain; the thresholds doc covers every rule. Plus `prometheus/alert_rules_test.yml` (`promtool test rules`).
 
 All use small made-up data and no network beyond the local machine.

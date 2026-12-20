@@ -138,7 +138,7 @@ def test_statistics_are_saved_for_every_file(cfg):
 
 
 def test_saved_statistics_contain_no_comment_text(cfg):
-    """Kaggle rules: comment text never goes into the repository (work plan v3, 2.2).
+    """Kaggle rules: comment text never goes into the repository.
 
     Checked two ways. The text format escapes non-ASCII characters, so a substring
     search alone would miss a leaked accented comment; the proto-level check is

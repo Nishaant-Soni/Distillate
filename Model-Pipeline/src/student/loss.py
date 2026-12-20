@@ -1,4 +1,4 @@
-"""The distillation loss (Team Work Plan §4, Shivam).
+"""The distillation loss.
 
     loss = alpha * BCE(sigmoid(z_s), y)
          + (1 - alpha) * T^2 * BCE(sigmoid(z_s / T), sigmoid(z_t / T))

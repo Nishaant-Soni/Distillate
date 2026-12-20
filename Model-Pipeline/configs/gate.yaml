@@ -1,5 +1,5 @@
 # Gate rule for model candidates (Ruchita). Used by CI (model-ci.yml) and retrain_dag.
-# Tolerances proposed Nov 7; validation floors added Nov 11 (work plan 5.1). The PR-AUC
+# Tolerances proposed Nov 7; validation floors added Nov 11. The PR-AUC
 # tolerances follow Nishaant's paired-bootstrap noise on the gate subset (threat about
 # +/-0.034, identity_attack +/-0.021, severe_toxicity +/-0.015, others under +/-0.007).
 

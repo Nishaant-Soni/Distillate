@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Roll the live service back to an earlier model version (work plan v5, section 6.1).
+# Roll the live service back to an earlier model version.
 # Owner: Ruchita.
 #
 #   rollback.sh --previous [--reason "<why>"]   back to the version before @production

@@ -1,4 +1,4 @@
-"""Distillate demo app: Try-it and Status (work plan v5, section 6).
+"""Distillate demo app: Try-it and Status.
 
     streamlit run app.py      # from Deployment/frontend/; settings come from the environment
 

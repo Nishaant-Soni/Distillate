@@ -1,6 +1,6 @@
 # Model registry: MLflow registration, aliases, and the Artifact Registry upload (Vaishnavi).
 # Used by src/pipeline/register_model.py and src/pipeline/rollback_model.py, from CI
-# (model-ci.yml) and retrain_dag. Contract: work plan section 2.5.
+# (model-ci.yml) and retrain_dag. Contract: docs/registry.md.
 
 mlflow:
   registered_model: distillate-student
@@ -18,7 +18,7 @@ artifact_registry:
   package: distillate-student
 
 # What a package folder must hold before it is registered. Either layout passes:
-#   the section 2.5 package (src.student.package): model.onnx, tokenizer/, thresholds.json, meta.json
+#   the model package (src.student.package): model.onnx, tokenizer/, thresholds.json, meta.json
 #   a training run's model/ folder: weights, config.json, tokenizer files, thresholds.json, meta.json
 package:
   required: [meta.json, thresholds.json]

@@ -1,7 +1,7 @@
 # Monitoring
 
-Phase 2 (work plan v4, section 5) drafted the Grafana dashboard and Prometheus alert rules
-against a mock exporter. Phase 3 (work plan v5, 6.1) runs this stack on the ops VM: batch jobs
+Phase 2 drafted the Grafana dashboard and Prometheus alert rules
+against a mock exporter. Phase 3 runs this stack on the ops VM: batch jobs
 (the canary and drift_ingest_dag's checks) push model and drift metrics to the **Pushgateway**,
 Prometheus scrapes it, and Grafana reads Prometheus plus Cloud Run's built-in service metrics
 from Google Cloud Monitoring. There is no sidecar on Cloud Run. The automatic retraining trigger

@@ -1,4 +1,4 @@
-# deploy: put a model version on Cloud Run with Deployment/deploy/deploy.sh (work plan v5, 6.1).
+# deploy: put a model version on Cloud Run with Deployment/deploy/deploy.sh.
 # Owner: Ruchita.
 #
 # Four triggers, all running deploy.sh:

@@ -8,7 +8,7 @@ Three sources (``data.source``):
 * ``ids``: raw train restricted to the pipeline's official split ids
   (``paths.split_ids_dir``/``{train,val}_ids.txt``): the official split without DVC, for
   sweeps and ablations on Kaggle. No ``sample_weight`` (1.0) and the teacher lane's cleaning.
-* ``official``: the pipeline's ``train.parquet`` and ``val.parquet`` (CONTRACTS.md §2.2),
+* ``official``: the pipeline's ``train.parquet`` and ``val.parquet`` (CONTRACTS.md §2),
   including the bias step's ``sample_weight``.
 
 The split ids are saved with the run. The gate set is never read here; ``check_no_gate``

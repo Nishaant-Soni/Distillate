@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy a model version to Cloud Run (work plan v5, section 6.1). Owner: Ruchita.
+# Deploy a model version to Cloud Run. Owner: Ruchita.
 #
 #   deploy.sh --version <n|staging|production>     deploy a registered version
 #   deploy.sh --package-dir <dir> [--label <name>] deploy a local package for testing; it is

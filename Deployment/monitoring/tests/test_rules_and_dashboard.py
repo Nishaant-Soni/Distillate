@@ -1,8 +1,8 @@
 """Consistency checks: the alert rules, dashboard and thresholds doc agree with each other, and
 active rules and panels only use metrics that exist today.
 
-"Exist today" means emitted by the mock (the section 2.4 names), by scripts/canary.py, or by
-drift.prometheus_text (pushed by drift_ingest_dag), whose names are read from that code itself
+"Exist today" means emitted by the mock (the serving API's metric names), by scripts/canary.py, or
+by drift.prometheus_text (pushed by drift_ingest_dag), whose names are read from that code itself
 rather than a hand-copied list. Metrics nothing emits yet may appear only in
 alert_rules_planned.yml and in dashboard panels titled "(planned)".
 """

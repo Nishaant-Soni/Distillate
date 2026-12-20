@@ -3,7 +3,7 @@
 **Owner:** Vaishnavi · **URI:** `http://35.227.25.230:5000` · **VM:** `mlflow-server`
 (`us-east1-b`, project `distillate-mlops`)
 
-This is the team's shared experiment tracking and model registry (work plan sections 2.5 and 5).
+This is the team's shared experiment tracking and model registry.
 Every lane logs here through `MLFLOW_TRACKING_URI`. `register_model.py` and `rollback_model.py`
 use its registry (see `docs/registry.md`).
 

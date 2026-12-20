@@ -1,4 +1,4 @@
-# The demo app's image (work plan v5, section 6): Streamlit on Cloud Run's $PORT.
+# The demo app's image: Streamlit on Cloud Run's $PORT.
 #
 #   docker build -f frontend.Dockerfile -t distillate-frontend .      # from Deployment/frontend/
 #   docker run -p 8080:8080 distillate-frontend                         # the mock, no settings

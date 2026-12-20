@@ -1,4 +1,4 @@
-"""Tests for smoke_test.py against a local fake of the serving API (section 2.4)."""
+"""Tests for smoke_test.py against a local fake of the serving API."""
 
 from __future__ import annotations
 
