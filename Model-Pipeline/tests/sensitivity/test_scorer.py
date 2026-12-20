@@ -109,7 +109,7 @@ def test_onnx_scorer_refuses_inputs_it_cannot_give(tmp_path):
 
 
 def test_onnx_package_matches_the_pytorch_model(tmp_path):
-    """A real model package (model.onnx, tokenizer/, meta.json) scores like the model it came from."""
+    """A real model package (model.onnx, tokenizer/, meta.json) scores like its source model."""
     pytest.importorskip("onnx")
     pytest.importorskip("onnxruntime")
     import torch

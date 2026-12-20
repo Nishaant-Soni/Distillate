@@ -95,7 +95,7 @@ def _push(cfg: dict[str, Any], job: str, text: str) -> bool:
         return False
 
 
-# ---------------------------------------------------------------- the service (CONTRACTS.md section 4)
+# ------------------------------------------------------------- the service (CONTRACTS.md §4)
 
 
 def build_response(
